@@ -200,9 +200,10 @@ test("removing a license mapping fails even when the tarball still contains the 
   assert.throws(() => checkLicenses([source]), /matt-pocock.*no mapped license/);
 });
 
+const emitted = new Set(registry.filter(row => row.action === "emit").map(row => row.name));
 const removedCommands = new Set(registry.filter(row => row.action !== "emit").flatMap(row => {
   const name = row.name ?? posix.basename(posix.dirname(row.path));
-  return [`/${name}`, `/skill:${name}`];
+  return emitted.has(name) ? [] : [`/${name}`, `/skill:${name}`];
 }));
 
 function leftoverCommands(line) {
@@ -222,7 +223,6 @@ test("the independent leftover scan recognizes wrapped commands but not path seg
 });
 
 test("no emitted file contains a removed command or a path to a retired skill directory", () => {
-  const emitted = new Set(registry.filter(row => row.action === "emit").map(row => row.name));
   const names = registry.filter(row => row.action !== "emit").map(row => row.name ?? posix.basename(posix.dirname(row.path))).filter(name => !emitted.has(name));
   const oldPath = new RegExp(`(?:\\.\\./|\\bskills/)(?:${names.join("|")})/`);
   const problems = [];

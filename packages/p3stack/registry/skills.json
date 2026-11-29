@@ -20,10 +20,8 @@
   {
     "source": "cursor-plugins",
     "path": "skills/architect/SKILL.md",
-    "action": "emit",
-    "name": "architect",
-    "invocation": "user",
-    "reason": "Explore competing interfaces before implementation; grilling instead settles decisions with the human."
+    "action": "drop",
+    "reason": "Keep the Pi design handoff, distinct candidates and role-based runner briefs in the locally maintained architect skill."
   },
   {
     "source": "cursor-plugins",
@@ -353,9 +351,14 @@
   {
     "source": "cursor-plugins",
     "path": "skills/reflect/SKILL.md",
-    "action": "reference",
-    "name": "reflect",
-    "owner": "retro"
+    "action": "drop",
+    "reason": "Keep the Pi retrofit workflow and reviewer briefs as a locally maintained reference under retro."
+  },
+  {
+    "source": "cursor-plugins",
+    "path": "skills/reframe/SKILL.md",
+    "action": "drop",
+    "reason": "Keep domain terminology in domain-modeling rather than adding a second entry point for naming the problem."
   },
   {
     "source": "cursor-plugins",
@@ -1056,5 +1059,20 @@
     "name": "maintain-p3stack",
     "invocation": "model",
     "reason": "Audit source pins and land verified upstream update PRs, reverting a merge that breaks main."
+  },
+  {
+    "source": "p3stack",
+    "path": "skills/architect/SKILL.md",
+    "action": "emit",
+    "name": "architect",
+    "invocation": "user",
+    "reason": "Explore competing interfaces before implementation; grilling instead settles decisions with the human."
+  },
+  {
+    "source": "p3stack",
+    "path": "skills/reflect/SKILL.md",
+    "action": "reference",
+    "name": "reflect",
+    "owner": "retro"
   }
 ]

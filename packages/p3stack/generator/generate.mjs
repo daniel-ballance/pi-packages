@@ -86,10 +86,12 @@ function mapProse(text, pattern, rewrite, skipped) {
   return result + text.slice(offset);
 }
 
-function applyTokens(files, owners, rules, expanders, problems, sectionRewrites) {
-  const skillNames = [...files.keys()]
-    .flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.slice(1) ?? [])
-    .sort().map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") || "(?!)";
+function applyTokens(files, owners, rules, expanders, problems, sectionRewrites, skills) {
+  const names = new Set([...files.keys()].flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.slice(1) ?? []));
+  for (const row of skills ?? []) {
+    if (row.source === "p3stack" && row.action === "emit") names.add(row.name);
+  }
+  const skillNames = [...names].sort().map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") || "(?!)";
   for (const rule of rules) {
     if (rule.source !== undefined && !expanders.has(rule.source)) {
       problems.push(`token rule ${rule.id}: unknown source "${rule.source}"`);
@@ -590,7 +592,7 @@ export function generate({ packageDir, outDir }) {
   const upstream = new Map(files);
   const sections = readJson(join(rules, "sections.json"), []);
   const sectionRewrites = new Map(sections.map(({ file }) => [file, []]));
-  applyTokens(files, owners, readJson(join(rules, "tokens.json"), []), expanders, problems, sectionRewrites);
+  applyTokens(files, owners, readJson(join(rules, "tokens.json"), []), expanders, problems, sectionRewrites, registry?.skills);
   applySections(files, upstream, sections, sectionRewrites, join(packageDir, "overlays"), expand, problems);
   if (registry) {
     for (const row of registry.skills.filter(row => row.action !== "drop" && row.source !== "p3stack")) {

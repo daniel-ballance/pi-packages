@@ -3,7 +3,7 @@
     "file": "skills/poteto-mode/SKILL.md",
     "heading": "## Subagents",
     "overlay": "poteto-mode/subagents.md",
-    "upstream": "c1bf3bc54126"
+    "upstream": "1a8342041ca8"
   },
   {
     "file": "skills/setup-pstack/SKILL.md",
@@ -15,38 +15,38 @@
     "file": "skills/setup-pstack/SKILL.md",
     "heading": "### 2. Load current state",
     "overlay": "setup-pstack/load-current-state.md",
-    "upstream": "e4defeabe554"
+    "upstream": "04f7b2615d49"
   },
   {
     "file": "skills/setup-pstack/SKILL.md",
     "heading": "### 3. Budget, map, and confirm",
     "overlay": "setup-pstack/budget-map-and-confirm.md",
-    "upstream": "5474d2863c46"
+    "upstream": "b8c2ae490e27"
   },
   {
     "file": "skills/setup-pstack/SKILL.md",
     "heading": "### 4. Validate",
     "overlay": "setup-pstack/validate.md",
-    "upstream": "1ba1ddd11fe0"
+    "upstream": "245ad9bcad21"
   },
   {
     "file": "skills/setup-pstack/SKILL.md",
     "heading": "### 5. Write the rule",
     "overlay": "setup-pstack/write-the-file.md",
-    "upstream": "7ae29a99fa0d"
+    "upstream": "706ad8d8c2e2"
   },
   {
     "file": "skills/poteto-help/SKILL.md",
     "heading": "## Start a task with `/skill:poteto-mode`",
     "upstreamHeading": "## Start a task with `/poteto-mode`",
     "overlay": "poteto-help/start-a-task.md",
-    "upstream": "f63d471dbcd2"
+    "upstream": "d670e70e22c9"
   },
   {
     "file": "skills/poteto-mode/SKILL.md",
     "heading": "## Playbooks",
     "overlay": "poteto-mode/playbooks.md",
-    "upstream": "0c117292cd90"
+    "upstream": "1d4aca27c311"
   },
   {
     "file": "skills/dyl-mode/references/requirements.md",
@@ -76,7 +76,7 @@
     "file": "skills/poteto-help/SKILL.md",
     "heading": "## Get set up",
     "overlay": "poteto-help/get-set-up.md",
-    "upstream": "2aa90cd5f117"
+    "upstream": "406d8d4f7283"
   },
   {
     "file": "skills/show-me-your-work/SKILL.md",
@@ -89,5 +89,11 @@
     "heading": "## Audit the log against the transcript",
     "overlay": "show-me-your-work/audit-ledger.md",
     "upstream": "cc1cf2339235"
+  },
+  {
+    "file": "skills/poteto-mode/SKILL.md",
+    "heading": "## Non-negotiables",
+    "overlay": "poteto-mode/non-negotiables.md",
+    "upstream": "8677ed9562f8"
   }
 ]
