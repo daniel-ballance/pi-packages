@@ -24,7 +24,11 @@
       ],
       "exclude": [
         "^skills/poteto-mode/scripts/(bootstrap\\.ts|bun\\.lock|package\\.json)$",
-        "^skills/statechart/scripts/test/"
+        "^skills/statechart/scripts/test/",
+        "^skills/poteto\\-mode/playbooks/multi\\-phase\\-plan\\.md$",
+        "^skills/poteto\\-mode/playbooks/opening\\-a\\-pr\\.md$",
+        "^skills/poteto\\-mode/playbooks/babysit\\.md$",
+        "^skills/poteto-mode/worker\\.md$"
       ],
       "upstream": {
         "repository": "cursor/plugins",

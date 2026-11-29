@@ -52,7 +52,7 @@ As a reviewer, return gaps and corrections to the coordinator. The coordinator a
 
 ## Cross-model review of the trail
 
-Before handing back, spawn a subagent on a different model family from the one that did the work. Self-review is not a substitute. The subagent checks the ledger rows against the cited evidence and flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Resolve each subagent's role per the Subagents section of the **poteto-mode** skill.
+Before handing back, spawn a subagent on another vendor's model than the one that did the work. Self-review is not a substitute. The subagent checks the ledger rows against the cited evidence and flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Resolve each subagent's role per the Subagents section of the **poteto-mode** skill.
 
 - Decisions logged with weak or absent evidence.
 - Verification skipped or claimed without evidence at the reviewed head.

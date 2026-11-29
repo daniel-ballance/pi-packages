@@ -30,9 +30,9 @@ Skip Phase A only when the work is genuinely greenfield with no surrounding syst
 
 When sketching TypeScript types or signatures, read [typescript-best-practices](references/typescript-best-practices.md).
 
-Run the **arena** skill with the design-sketch task and the Phase A grounding artifacts. Pass `references/runner-prompt.md` as each runner's prompt.
+Run the **arena** skill with the design-sketch task and the Phase A grounding artifacts. Pass the [runner prompt](references/runner-prompt.md) as each runner's prompt.
 
-Take the runners from the `architect runners` role in the role defaults, in place of the `arena runners` role. If no role default is set, use `claude-opus-5-5-xhigh` and `grok-4.7-xhigh-fast`. Alias and rejected entries follow the runner rules in the **arena** skill's Phase A.
+Take the runners from the `architect runners` role in the role defaults, in place of the `arena runners` role. Alias and rejected entries follow the runner rules in the **arena** skill's Phase A.
 
 Design it twice. Require at least two structurally distinct candidates before synthesis, even when the first looks sufficient. This is the [exhaust-the-design-space](../poteto-mode/references/principle-exhaust-the-design-space.md) reference made concrete. Whole-shape alternatives, not point fixes inside one shape.
 
@@ -80,4 +80,4 @@ When you scrap:
 
 ## Outputs
 
-The caller's usage is written first and the type sketch derived from it. One file with new types and signatures for small changes. Module map plus type definitions for larger work. The rationale ships alongside, shaped per `references/rationale-template.md`, including the usage sketch and the synthesis decision.
+The caller's usage is written first and the type sketch derived from it. One file with new types and signatures for small changes. Module map plus type definitions for larger work. The rationale ships alongside, shaped per the [rationale template](references/rationale-template.md), including the usage sketch and the synthesis decision.

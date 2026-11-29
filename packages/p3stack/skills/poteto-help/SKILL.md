@@ -142,7 +142,7 @@ When the role defaults file is missing and it matters, ask whether the user want
 
 If cost is the worry, p3stack spends extra tokens on subagents and review panels. A smaller budget reduces thinking; a cheaper model reduces cost per token. Shortening a panel list runs fewer children.
 
-Follow this host's [capabilities](../poteto-mode/references/host-capabilities.md) for delegation. Upstream's [setup guide](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/01-setup.md) was written for Cursor.
+Follow this host's [capabilities](../poteto-mode/references/host-capabilities.md) for delegation. Upstream's [setup guide](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/01-setup.md) was written for Cursor.
 
 ## Start a task in Pi
 
@@ -158,16 +158,15 @@ Close calls:
 
 - `/skill:how` explains what the code does. `/skill:why` explains the reasons. Ask `/skill:how` for its teach walkthrough to combine the findings in plain language.
 - `/skill:arena` gives every worker the same brief and merges the best parts. `/skill:swarm` splits work into slices or a race and returns one report.
-- `/skill:architect` returns a design unless you assign it implementation. Add "with checkpoint" to review the design before it writes code.
 - `/skill:interrogate` reviews the diff. Ask `/skill:code-review` for blast-radius to check what could break outside the diff.
 - `/skill:recall` rebuilds context across recent chats. `/skill:ketchup` covers only this chat since the user's last message. Resuming one specific chat or branch is the Session pickup playbook.
-- `/skill:figure-it-out` designs one rigorous run. The Orchestrate playbook runs a program that spans days and many PRs. The Autonomous run playbook drives one task to a finish condition.
+- `/skill:figure-it-out` designs one rigorous run. The Orchestrate playbook coordinates a standing program across many PRs. The Autonomous run playbook drives one task to a finish condition.
 
 Not in pstack:
 
 - For AI writing tells, ask `/skill:technical-writing` to apply [unslop](../technical-writing/references/unslop.md). To drive the app, use the project's own driver (**Drive the app** in the [host capabilities](../poteto-mode/references/host-capabilities.md)).
 - Cursor's loop command maps to **Wake and loop**, and its skill-authoring built-in to `writing-for-agents` and the pi-packages repository's `lint-skill` (`scripts/lint-skill`).
-- pstack has no `/orchestrate` skill. Orchestrate is a `/skill:poteto-mode` playbook. If the slash menu shows `/orchestrate`, another package provides it.
+- pstack has no `/orchestrate` skill. If the slash menu shows `/orchestrate`, another package provides it.
 
 ## Playbooks and principles
 
@@ -180,11 +179,11 @@ Playbooks are procedures, not slash commands. With the router on, describe the t
 - "run the approved plan and merge each verified PR" runs Autopilot-full. "autopilot, don't merge" runs Autopilot-stack.
 - "run the eval playbook" runs Eval.
 
-The [Pi router](../p3stack-mode/SKILL.md#routes) maps each routed request and grant to a first skill or playbook. [Guide page 6](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/06-verify-and-ship.md) covers opening, babysitting, and landing a PR.
+The [Pi router](../p3stack-mode/SKILL.md#routes) maps each routed request and grant to a first skill or playbook. [Guide page 6](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/06-verify-and-ship.md) covers opening, babysitting, and landing a PR.
 
-With routing on, asking for a multi-PR plan runs the [Multi-phase plan playbook](../poteto-mode/playbooks/multi-phase-plan.md), which writes the plan and doesn't implement it. For a design question, the router reads `/skill:grilling` with the human present or `/skill:architect` under full autonomy.
+With routing on, asking for a multi-PR plan runs the [Multi-phase plan playbook](../poteto-mode/playbooks/multi-phase-plan.md), which writes the plan and doesn't implement it. For a design question, the router reads `/skill:grilling` with the human present or `/skill:architect` under full autonomy. `/skill:architect` returns a design unless you assign it implementation. Ask for a checkpoint to review the sketch before implementation.
 
-Principles are references that `/skill:poteto-mode` reads before citing them. Ask for one by title, as in "apply prove it works. show me the real output." [Guide page 8](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/08-principles.md) lists them.
+Principles are references that `/skill:poteto-mode` reads before citing them. Ask for one by title, as in "apply prove it works. show me the real output." [Guide page 8](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/08-principles.md) lists them.
 
 ## Fix a run that went wrong
 
@@ -196,10 +195,10 @@ Principles are references that `/skill:poteto-mode` reads before citing them. As
 | Runs cost more than expected | See the cost paragraph under Get set up. |
 | A skill didn't load on its own | Pi can select model-visible skills from the request even with the router off. Use `/skill:<name>` to request any installed skill explicitly. |
 | Parallel agents overwrote each other | Give each agent its own worktree (**Isolation** in the host capabilities). |
-| An overnight run moved but finished nothing | A wake loop needs a check that can pass or fail, not a duration. See [guide page 7](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/07-overnight.md). |
+| An overnight run moved but finished nothing | A wake loop needs a check that can pass or fail, not a duration. See [guide page 7](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |
 
-For a run that drifts, [`references/prompting.md`](references/prompting.md) has one-line steers. [Guide page 10](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/10-recipes-and-pitfalls.md) has more pitfalls and the recipes worth copying.
+For a run that drifts, [`references/prompting.md`](references/prompting.md) has one-line steers. [Guide page 10](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/10-recipes-and-pitfalls.md) has more pitfalls and the recipes worth copying.
 
 ## Make pstack my own
 
@@ -207,7 +206,7 @@ For a run that drifts, [`references/prompting.md`](references/prompting.md) has 
 - `/skill:poteto-mode write a skill for <workflow>` runs the authoring playbook. The eval playbook tests a skill change blind.
 - Fix a misbehaving skill in its own PR, not inside the feature work where it went wrong.
 
-[Guide page 9](https://github.com/cursor/plugins/blob/3dbd22ff12742fb28c9700b9760baa29ed41dc13/pstack/docs/guide/09-make-it-yours.md) covers each of these.
+[Guide page 9](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/09-make-it-yours.md) covers each of these.
 
 ## Reply
 

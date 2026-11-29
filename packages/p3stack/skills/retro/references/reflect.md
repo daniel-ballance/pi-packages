@@ -20,19 +20,19 @@ Pi writes one file per session. Its first line is a `session` header; conversati
 
 Delegate three reviewers at once per **Delegate** in the [host capabilities](../poteto-mode/references/host-capabilities.md), each with the MCP tools it needs: reviewers look up the tickets, chat threads, and observability traces the transcript references.
 
-Each reviewer and the synthesizer name a role in the role defaults and a default. Use that role's model, or the default if no role default is set. For `auto` or `inherit-parent`, use your own model (**Parent model** under **Delegate**). Resolve the model per **Models and role defaults** in the [host capabilities](../poteto-mode/references/host-capabilities.md). If the catalog does not offer it, use the default and say so; if it does not offer the default either, follow that section's fallback. Resolve each subagent's role per the Subagents section of the **poteto-mode** skill.
+Resolve the reviewer and synthesizer roles per [Models and role defaults](../poteto-mode/references/host-capabilities.md#models-and-role-defaults).
 
-| Lens | Role line | Default `model` | Prompt template |
-|---|---|---|---|
-| Judgment | `reflect judgment, divergent, synthesizer` | `claude-opus-5-5-xhigh` | `../retro/references/reflect/references/judgment-reviewer.md` |
-| Tooling | `reflect tooling` | `grok-4.7-xhigh-fast` | `../retro/references/reflect/references/tooling-reviewer.md` |
-| Divergent | `reflect judgment, divergent, synthesizer` | `claude-opus-5-5-xhigh` | `../retro/references/reflect/references/divergent-reviewer.md` |
+| Lens | Role | Prompt template |
+|---|---|---|
+| Judgment | `reflect judgment, divergent, synthesizer` | [Judgment reviewer](../retro/references/reflect/references/judgment-reviewer.md) |
+| Tooling | `reflect tooling` | [Tooling reviewer](../retro/references/reflect/references/tooling-reviewer.md) |
+| Divergent | `reflect judgment, divergent, synthesizer` | [Divergent reviewer](../retro/references/reflect/references/divergent-reviewer.md) |
 
 Pass each template verbatim, substituting the transcript path or digest where marked. Reviewers return findings in their final report.
 
 ## 3. Synthesize
 
-Delegate one child on the `reflect judgment, divergent, synthesizer` role (default `claude-opus-5-5-xhigh`), with the MCP tools it needs: it spot-verifies citations through MCP. Pass `../retro/references/reflect/references/synthesizer.md` verbatim, with each reviewer's full output inlined where marked. It returns an Accepted / Rejected / Backlog list.
+Delegate one child on the `reflect judgment, divergent, synthesizer` role, with the MCP tools it needs: it spot-verifies citations through MCP. Pass the [synthesizer prompt](../retro/references/reflect/references/synthesizer.md) verbatim, with each reviewer's full output inlined where marked. It returns an Accepted / Rejected / Backlog list.
 
 ## 4. Structural enforcement check
 

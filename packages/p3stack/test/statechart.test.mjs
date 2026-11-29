@@ -57,6 +57,35 @@ const test = (name: string, fn: () => unknown) => nodeTest(name, {
 source = source.replace('import { before, test } from "node:test";', 'import { before as nodeBefore, test as nodeTest } from "node:test";');
 writeFileSync(rendererSuite, source);
 
+// Lean's corpus renderer uses the same packages. Keep encoder and CSS tests
+// running even when the optional renderers are absent.
+const leanRendererSuite = join(scripts, "test/lean-render.test.ts");
+let leanSource = readFileSync(leanRendererSuite, "utf8");
+const leanInstallStart = leanSource.indexOf("const install = ");
+const leanInstallEnd = leanSource.indexOf("\nlet render:", leanInstallStart);
+assert.ok(leanInstallStart >= 0 && leanInstallEnd > leanInstallStart, "upstream Lean renderer provisioning helper changed");
+leanSource = leanSource.slice(0, leanInstallStart) + `const installed = (name: string, packages: string[]) => {
+  const req = createRequire(path.join(cache, name, "package.json"));
+  try {
+    for (const pkg of packages) req.resolve(pkg);
+    return req;
+  } catch { return null; }
+};
+const pele = installed("test-pele-1.9.0", ["pele"]);
+const parser = installed("test-mermaid-11.16.0", ["mermaid", "jsdom"]);
+` + leanSource.slice(leanInstallEnd);
+const leanSetupStart = leanSource.indexOf("  const pele = install(");
+const leanSetupEnd = leanSource.indexOf("  const { window }", leanSetupStart);
+assert.ok(leanSetupStart >= 0 && leanSetupEnd > leanSetupStart, "upstream Lean renderer setup changed");
+leanSource = leanSource.slice(0, leanSetupStart) + `  if (pele) ({ render } = await import(pathToFileURL(pele.resolve("pele")).href));
+  if (!parser) return;
+` + leanSource.slice(leanSetupEnd);
+leanSource = leanSource
+  .replace('renders in Pele 1.9.0 with every class on its SVG node`, ()', 'renders in Pele 1.9.0 with every class on its SVG node`, { skip: !pele && "Pele is not installed" }, ()')
+  .replace('parses cleanly in mermaid 11.16.0`, async ()', 'parses cleanly in mermaid 11.16.0`, { skip: !parser && "Mermaid and jsdom are not installed" }, async ()')
+  .replace('and render in Pele 1.9.0", async ()', 'and render in Pele 1.9.0", { skip: (!pele || !parser) && "optional renderers are not installed" }, async ()');
+writeFileSync(leanRendererSuite, leanSource);
+
 writeFileSync(join(fixture, "npm"), `#!/bin/sh
 printf '%s\\n' "$*" >> ${JSON.stringify(denied)}
 echo 'Real npm provisioning is forbidden in package tests.' >&2
@@ -93,6 +122,17 @@ test("emitted statechart launcher replays the committed corpus through its trans
     assert.equal(readFileSync(join(fixture, "emitted-output", name), "utf8"), readFileSync(join(corpus, name), "utf8"));
 });
 
+test("emitted statechart launcher replays a Lean proof without provisioning", () => {
+  const corpus = join(scripts, "test/lean-corpus/Clean");
+  const out = join(fixture, "emitted-lean-output");
+  const result = spawnSync(fileURLToPath(new URL("statechart", emitted)), [
+    join(corpus, "Clean.lean"), "main", "--out", out,
+  ], { env: { ...process.env, STATECHART_LEAN_REPLAY: corpus }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ["facts.json", "lemmas.mmd", "proof.mmd", "report.md"])
+    assert.equal(readFileSync(join(out, name), "utf8"), readFileSync(join(corpus, name), "utf8"), name);
+});
+
 test("statechart availability probes never provision missing tools", async () => {
   const calls = [];
   const run = (command, args) => {
@@ -114,10 +154,10 @@ test("statechart availability probes never provision missing tools", async () =>
 
 test("statechart runtime resources preserve the compiler without shipping test fixtures", () => {
   const sourceFiles = readdirSync(upstream, { recursive: true }).filter(path =>
-    !path.startsWith("test/") && (path === "statechart" || /\.(?:ts|json)$/.test(path))
+    !path.startsWith("test/") && (path === "statechart" || /\.(?:ts|json|lean)$/.test(path))
   ).sort();
   const outputFiles = readdirSync(emitted, { recursive: true }).filter(path =>
-    path === "statechart" || /\.(?:ts|json)$/.test(path)
+    path === "statechart" || /\.(?:ts|json|lean)$/.test(path)
   ).sort();
   assert.deepEqual(outputFiles, sourceFiles);
   assert.ok(!readdirSync(emitted).includes("test"));
