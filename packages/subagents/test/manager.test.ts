@@ -8,11 +8,10 @@ import { parseChildLimit, type ChildLimit } from "../extensions/subagents/src/ch
 import { SubagentManager, type Notice } from "../extensions/subagents/src/manager.js";
 import { cardsFromDetails, listingLine } from "../extensions/subagents/src/card.js";
 import { JsonlDecoder, RpcChild } from "../extensions/subagents/src/rpc.js";
-import { managerWorkflowHost, type AgentJob } from "../extensions/subagents/src/workflow-host.js";
-import { candidateDirectory, snapshot } from "../extensions/subagents/src/workflow-artifacts.js";
-import type { SubagentPolicy } from "../extensions/subagents/src/policy.js";
 import { tempRoot } from "./support/temp-root.js";
+
 const fixture = fileURLToPath(new URL("./fixtures/fake-pi.mjs", import.meta.url));
+
 async function setup(limit: ChildLimit = parseChildLimit(4)) {
   const dir = tempRoot("subagent-test-");
   const notices: Notice[] = [];
@@ -20,6 +19,10 @@ async function setup(limit: ChildLimit = parseChildLimit(4)) {
   const manager = new SubagentManager(dir, n => notices.push(n), () => costs.push(manager.overview().totals.reportedCost), limit);
   const spawn = (task: string) => manager.spawn({ name: task, task, cwd: dir, executable: process.execPath, executableArgs: [fixture] });
   return { dir, manager, spawn, notices, costs, async cleanup() { await manager.shutdown(); await rm(dir, { recursive: true, force: true }); } };
+}
+
+function requireRegistry(dir: string) {
+  return JSON.parse(readFileSync(join(dir, "registry.json"), "utf8"));
 }
 
 test("JSONL framing preserves Unicode separators and split records", () => {
@@ -118,9 +121,15 @@ for (const stop of ["close", "kill"] as const) test(`restart during ${stop} reta
   let pending: string | undefined;
   child[method] = async () => { pending = requireRegistry(s.dir).agents[0].unconfirmedStop; entered(); throw new Error("no close receipt"); };
   try {
-    const stopping = stop === "kill" ? s.manager.intervene(id, "kill") : s.manager.close(id);
-    await signalling;
-    await stopping;
+    if (stop === "kill") {
+      const stopping = s.manager.kill(id);
+      await signalling;
+      await assert.rejects(stopping, /no close receipt/);
+    } else {
+      const stopping = s.manager.close(id);
+      await signalling;
+      assert.equal((await stopping).outcome, "unconfirmed");
+    }
     assert.ok(pending, "durable before signalling");
     const restored = new SubagentManager(s.dir, undefined, undefined, parseChildLimit(1));
     assert.equal(restored.capacity().available, 0);
@@ -287,129 +296,39 @@ test("abort retains process, redirection works; resuming a live child must not c
   } finally { await s.cleanup(); }
 });
 
-test("human halt persists before synchronous workflow hook, cancels queues, and requires explicit release", async () => {
-  const s = await setup();
-  let restored: SubagentManager | undefined;
-  try {
-    const a = await s.manager.spawn({ name: "worker", task: "slow-native", cwd: s.dir, workflow: "wf-1", coordination: { owns: ["src/a.ts"], outputs: ["report"] }, executable: process.execPath, executableArgs: [fixture] });
-    const pid = a.pid;
-    let called = false;
-    s.manager.setInterventionHook((record, kind) => {
-      called = true;
-      assert.equal(kind, "halt");
-      assert.equal(record.hold?.outcome, "pending");
-      assert.equal(requireRegistry(s.dir).agents[0].hold.kind, "halt");
-    });
-    const pending = s.manager.intervene(a.id, "halt");
-    assert.equal(called, true, "hook runs synchronously before cancellation awaits");
-    const requested = s.manager.pendingNotices().find(n => n.kind === "human_intervention")!;
-    s.manager.markNoticesDelivered([requested.key]); // An in-flight requested receipt cannot erase confirmation.
-    await pending;
-    assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed", s.manager.get(a.id).hold?.detail ?? "");
-    assert.equal(s.manager.get(a.id).assignment?.status, "cancelled");
-    assert.match(s.manager.pendingNotices().find(n => n.kind === "human_intervention")!.text, /confirmed/);
-    assert.equal(s.manager.get(a.id).pid, pid);
-    assert.deepEqual(s.manager.list()[0].coordination, { owns: ["src/a.ts"], outputs: ["report"] });
-    assert.equal(s.manager.read(a.id).resultReview?.status, "reviewed");
-    assert.equal(s.manager.pendingNotices().filter(n => n.kind === "human_intervention").length, 1);
-    await assert.rejects(s.manager.send(a.id, "escape"), /human halt hold/);
-    await assert.rejects(s.manager.respond(a.id, "anything", {}), /human halt hold/);
-    await s.manager.close(a.id);
-    assert.equal(s.manager.pendingNotices().filter(n => n.kind === "human_intervention").length, 1);
-    await s.manager.shutdown();
-    restored = new SubagentManager(s.dir);
-    assert.equal(restored.get(a.id).hold?.kind, "halt");
-    assert.equal(restored.pendingNotices().filter(n => n.kind === "human_intervention").length, 1);
-    await assert.rejects(restored.resume(a.id, "escape"), /human halt hold/);
-    restored.releaseHold(a.id);
-    assert.equal(restored.get(a.id).status, "stopped");
-    assert.equal(restored.get(a.id).assignment?.status, "cancelled");
-    await restored.resume(a.id, "new assignment");
-    await restored.wait([a.id], "all", 2000);
-    assert.equal(restored.get(a.id).assignment?.status, "completed");
-    assert.equal(restored.get(a.id).resultReview?.status, "unreviewed");
-    assert.equal(restored.read(a.id).resultReview?.status, "reviewed");
-    const keys = restored.pendingNotices().filter(n => n.kind === "human_intervention").map(n => n.key);
-    restored.markNoticesDelivered(keys);
-    assert.equal(restored.pendingNotices().filter(n => n.kind === "human_intervention").length, 0);
-  } finally { await restored?.shutdown(); await s.cleanup(); }
-});
-
-function requireRegistry(dir: string) {
-  return JSON.parse(readFileSync(join(dir, "registry.json"), "utf8"));
-}
-
-test("human kill uses immediate SIGKILL, retains a failed hold on cancellation error", async () => {
+test("kill uses immediate SIGKILL without calling graceful stop, rejects on failure, and permits retry", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("slow-native");
     const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
     const stop = child.stop.bind(child);
     child.stop = () => { throw new Error("graceful stop must never be called"); };
-    await s.manager.intervene(a.id, "kill");
+    const killed = await s.manager.kill(a.id);
     child.stop = stop;
+    assert.equal(killed.status, "stopped");
     assert.equal(s.manager.get(a.id).pid, undefined);
-    assert.equal(s.manager.get(a.id).hold?.kind, "kill");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed");
     assert.equal(s.manager.get(a.id).assignment?.status, "cancelled");
-    const [requested, final] = s.manager.pendingNotices().filter(n => n.id === a.id && n.kind === "human_intervention");
-    assert.ok(requested && final);
-    s.manager.markNoticesDelivered([requested.key]);
-    assert.equal(s.manager.pendingNotices().find(n => n.key === final.key)?.text.includes("confirmed"), true);
-    await assert.rejects(s.manager.resume(a.id), /human kill hold/);
+
     const b = await s.spawn("slow-native");
     const failing = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(b.id)!;
     const original = failing.kill.bind(failing);
-    let rejectKill!: (error: Error) => void;
-    failing.kill = () => new Promise((_resolve, reject) => { rejectKill = reject; });
-    const attempt = s.manager.intervene(b.id, "kill");
-    await assert.rejects(s.manager.intervene(b.id, "kill"), /already under human kill hold/);
-    rejectKill(new Error("simulated kill failure"));
-    await attempt;
-    assert.equal(s.manager.get(b.id).hold?.outcome, "failed");
-    assert.equal(s.manager.get(b.id).assignment?.status, "running");
-    assert.equal((await s.manager.wait([b.id], "all", 0)).wake, "hold");
-    assert.match(s.manager.pendingNotices().findLast(n => n.id === b.id && n.kind === "human_intervention")!.text, /failed.*simulated kill failure/);
+    failing.kill = () => Promise.reject(new Error("simulated kill failure"));
+    await assert.rejects(s.manager.kill(b.id), /simulated kill failure/);
+    assert.ok(s.manager.get(b.id).unconfirmedStop);
     failing.kill = original;
-    await s.manager.intervene(b.id, "kill");
-    assert.equal(s.manager.get(b.id).hold?.outcome, "confirmed");
+    await s.manager.kill(b.id);
+    assert.equal(s.manager.get(b.id).status, "stopped");
     assert.equal(s.manager.get(b.id).pid, undefined);
+    assert.equal(s.manager.get(b.id).unconfirmedStop, undefined);
   } finally { await s.cleanup(); }
 });
 
-test("human halt leaves only supervisory notices for routine cancellation through read, close and reload", async () => {
-  for (const task of ["slow-native", "slow-on-clear"]) {
-    const s = await setup();
-    let restored: SubagentManager | undefined;
-    try {
-      const a = await s.spawn(task);
-      await s.manager.intervene(a.id, "halt");
-      assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed");
-      assert.equal(s.manager.get(a.id).aborted, true);
-      assert.deepEqual(s.manager.pendingNotices().filter(n => n.id === a.id).map(n => n.kind),
-        ["human_intervention", "human_intervention"], `${task} should not announce an ordinary abort`);
-      assert.equal(s.manager.read(a.id).updates.filter(u => u.kind === "human_intervention").length, 2);
-      assert.deepEqual(s.manager.pendingNotices().filter(n => n.id === a.id).map(n => n.kind),
-        ["human_intervention", "human_intervention"]);
-      await s.manager.close(a.id);
-      assert.deepEqual(s.manager.pendingNotices().filter(n => n.id === a.id).map(n => n.kind),
-        ["human_intervention", "human_intervention"]);
-      await s.manager.shutdown();
-      restored = new SubagentManager(s.dir);
-      assert.deepEqual(restored.pendingNotices().filter(n => n.id === a.id).map(n => n.kind),
-        ["human_intervention", "human_intervention"]);
-    } finally { await restored?.shutdown(); await s.cleanup(); }
-  }
-});
-
-test("human halt does not hide a genuine failure racing cancellation", async () => {
+test("abort does not hide a genuine failure racing cancellation", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("slow-genuine");
-    await s.manager.intervene(a.id, "halt");
+    await s.manager.abort(a.id);
     assert.equal(s.manager.get(a.id).status, "failed");
-    assert.deepEqual(s.manager.pendingNotices().filter(n => n.id === a.id).map(n => n.kind),
-      ["human_intervention", "failure", "human_intervention"]);
     assert.match(s.manager.pendingNotices().find(n => n.id === a.id && n.kind === "failure")!.text, /429 quota exceeded/);
   } finally { await s.cleanup(); }
 });
@@ -417,8 +336,7 @@ test("human halt does not hide a genuine failure racing cancellation", async () 
 test("spawn, list, overview, summary and read return detached model-facing snapshots", async () => {
   const s = await setup();
   try {
-    const spawned = await s.manager.spawn({ name: "snapshot", task: "split-settle", cwd: s.dir,
-      coordination: { owns: ["src/a.ts"], outputs: ["report"] }, executable: process.execPath, executableArgs: [fixture] });
+    const spawned = await s.manager.spawn({ name: "snapshot", task: "split-settle", cwd: s.dir, executable: process.execPath, executableArgs: [fixture] });
     const id = spawned.id;
     const listed = s.manager.list()[0];
     const overview = s.manager.overview().agents[0];
@@ -437,23 +355,20 @@ test("spawn, list, overview, summary and read return detached model-facing snaps
 
     // Mutating a returned DTO must not write back into the live manager or its registry.
     spawned.assignment!.task = "tampered";
-    listed.coordination!.owns![0] = "tampered";
     (overview.usage as { cost: number }).cost = 999;
     summary.resultReview = { assignmentId: "tampered", status: "reviewed" };
     read.updates[0].text = "tampered";
     read.assignment!.task = "tampered";
     assert.equal(s.manager.get(id).assignment?.task, "split-settle");
-    assert.equal(s.manager.get(id).config.coordination?.owns?.[0], "src/a.ts");
     assert.notEqual((s.manager.get(id).usage as { cost: number }).cost, 999);
     assert.notEqual(s.manager.get(id).updates[0].text, "tampered");
     assert.equal(s.manager.get(id).resultReview?.assignmentId, s.manager.get(id).assignment?.id);
     const stored = requireRegistry(s.dir).agents[0];
     assert.equal(stored.assignment.task, "split-settle");
-    assert.equal(stored.config.coordination.owns[0], "src/a.ts");
   } finally { await s.cleanup(); }
 });
 
-test("read detaches UI packets and hold details without changing acknowledgement semantics", async () => {
+test("read detaches UI packets without changing acknowledgement semantics", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("ui");
@@ -468,15 +383,6 @@ test("read detaches UI packets and hold details without changing acknowledgement
     assert.ok(s.manager.get(a.id).readCursor > 0);
     assert.equal(s.manager.pendingNotices().some(n => n.id === a.id && n.kind === "input_requested"), false);
     assert.equal(receipt.uiRequests[0].title, "Confirm test action?");
-    await s.manager.intervene(a.id, "halt");
-    const held = s.manager.read(a.id, 0);
-    held.hold!.detail = "tampered";
-    held.assignment!.task = "tampered";
-    held.resultReview!.assignmentId = "tampered";
-    assert.notEqual(s.manager.get(a.id).hold?.detail, "tampered");
-    assert.equal(s.manager.get(a.id).assignment?.task, "ui");
-    assert.equal(s.manager.get(a.id).resultReview?.assignmentId, s.manager.get(a.id).assignment?.id);
-    assert.equal(s.manager.pendingNotices().filter(n => n.id === a.id && n.kind === "human_intervention").length, 2);
   } finally { await s.cleanup(); }
 });
 
@@ -535,7 +441,7 @@ test("assistant errors are provisional until settlement or exit commits the resu
   const s = await setup(), incomplete: string[] = [];
   (s.manager as any).changed = () => {
     const { agents, pendingNotices } = requireRegistry(s.dir), a = agents[0];
-    if (a?.assignment?.status === "running" && (a.error || a.updates.some((u: {kind: string}) => u.kind === "error"))) incomplete.push("premature failure report");
+    if (a?.assignment?.status === "running" && (a.error || a.updates.some((u: { kind: string }) => u.kind === "error"))) incomplete.push("premature failure report");
     if (a?.assignment && a.assignment.status !== "running" && (!a.resultReview || !a.assignment.finishedAt ||
         !pendingNotices.some((n: Notice) => n.cursor === a.assignment.resultCursor))) incomplete.push(a.assignment.status);
   };
@@ -621,148 +527,19 @@ test("close and shutdown discard accepted follow-up metadata without reassigning
   } finally { await restored?.shutdown(); await s.cleanup(); }
 });
 
-test("halt reports failed confirmation if an acknowledged abort still reports streaming", async () => {
+test("abort rejects if an acknowledged abort still reports streaming", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("slow-native");
     const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
     const request = child.request.bind(child);
     child.request = async (packet, timeout) => packet.type === "get_state" ? { isStreaming: true } : request(packet, timeout);
-    await s.manager.intervene(a.id, "halt");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "failed");
-    assert.match(s.manager.get(a.id).hold!.detail!, /still reports streaming/);
+    await assert.rejects(s.manager.abort(a.id), /still reports streaming/);
     child.request = request;
   } finally { await s.cleanup(); }
 });
 
-test("a pending halt can escalate to kill without stale halt completion undoing it", async () => {
-  const s = await setup();
-  try {
-    const a = await s.spawn("slow-native");
-    const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
-    const request = child.request.bind(child);
-    let unblock!: () => void;
-    const gate = new Promise<void>(resolve => { unblock = resolve; });
-    child.request = async (packet, timeout) => packet.type === "clear_queue" ? (await gate, request(packet, timeout)) : request(packet, timeout);
-    const halt = s.manager.intervene(a.id, "halt");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "pending");
-    const kill = await s.manager.intervene(a.id, "kill");
-    assert.equal(kill.hold?.kind, "kill");
-    assert.equal(kill.hold?.outcome, "confirmed");
-    unblock();
-    await halt;
-    assert.equal(s.manager.get(a.id).hold?.kind, "kill");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed");
-    assert.match(s.manager.pendingNotices().findLast(n => n.kind === "human_intervention" && /Human halt/.test(n.text))!.text, /Superseded by human kill/);
-    await assert.rejects(s.manager.send(a.id, "no"), /human kill hold/);
-    child.request = request;
-  } finally { await s.cleanup(); }
-});
-
-test("a failed halt can escalate to a confirmed kill", async () => {
-  const s = await setup();
-  try {
-    const a = await s.spawn("slow-native");
-    const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
-    const request = child.request.bind(child);
-    child.request = async (packet, timeout) => packet.type === "clear_queue" ? Promise.reject(new Error("abort transport failed")) : request(packet, timeout);
-    await s.manager.intervene(a.id, "halt");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "failed");
-    child.request = request;
-    await s.manager.intervene(a.id, "kill");
-    assert.equal(s.manager.get(a.id).hold?.kind, "kill");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed");
-  } finally { await s.cleanup(); }
-});
-
-test("restored pending human holds fail closed with a recovery confirmation", async () => {
-  const s = await setup();
-  let restored: SubagentManager | undefined;
-  try {
-    const a = await s.spawn("slow-native");
-    await s.manager.shutdown();
-    const registry = join(s.dir, "registry.json");
-    const stored = JSON.parse(await readFile(registry, "utf8"));
-    stored.agents[0].hold = { kind: "halt", at: new Date().toISOString(), outcome: "pending" };
-    await writeFile(registry, JSON.stringify(stored));
-    restored = new SubagentManager(s.dir);
-    assert.equal(restored.get(a.id).hold?.outcome, "failed");
-    assert.match(restored.get(a.id).hold!.detail!, /Parent restarted/);
-    assert.match(restored.pendingNotices().findLast(n => n.kind === "human_intervention")!.text, /confirmation interrupted/);
-    restored.releaseHold(a.id);
-    assert.equal(restored.get(a.id).hold, undefined);
-  } finally { await restored?.shutdown(); await s.cleanup(); }
-});
-
-test("held prompt acceptance cannot revive state or create a post-halt assignment", async () => {
-  const s = await setup();
-  try {
-    const a = await s.spawn("initial");
-    await s.manager.wait([a.id], "all", 2000);
-    const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
-    const request = child.request.bind(child);
-    let release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    child.request = async (packet, timeout) => {
-      if (packet.type !== "prompt") return request(packet, timeout);
-      await gate;
-      return request(packet, timeout);
-    };
-    const sending = s.manager.send(a.id, "late work");
-    await s.manager.intervene(a.id, "halt");
-    assert.equal((await s.manager.wait([a.id], "all", 0)).wake, "hold");
-    assert.throws(() => s.manager.releaseHold(a.id), /in flight/);
-    release();
-    await assert.rejects(sending, /held while prompt acceptance was pending/);
-    assert.equal(s.manager.get(a.id).assignment?.task, "late work");
-    assert.equal(s.manager.get(a.id).assignment?.status, "cancelled");
-    assert.equal(s.manager.get(a.id).hold?.kind, "halt");
-    assert.equal(s.manager.get(a.id).hold?.outcome, "confirmed");
-    child.request = request;
-    const deadline = Date.now() + 2000;
-    while (true) {
-      try { s.manager.releaseHold(a.id); break; }
-      catch (error) {
-        if (Date.now() >= deadline) throw error;
-        await new Promise(resolve => setTimeout(resolve, 5));
-      }
-    }
-    assert.equal(s.manager.get(a.id).hold, undefined);
-  } finally { await s.cleanup(); }
-});
-
-test("a pending or timed-out submission cannot confirm a halt or make it releasable", async () => {
-  const s = await setup();
-  try {
-    const a = await s.spawn("initial");
-    await s.manager.wait([a.id], "all", 2000);
-    const child = (s.manager as unknown as { children: Map<string, RpcChild> }).children.get(a.id)!;
-    const request = child.request.bind(child);
-    let timeOut!: () => void;
-    const gate = new Promise<void>(resolve => { timeOut = resolve; });
-    child.request = async (packet, timeout) => {
-      if (packet.type !== "prompt") return request(packet, timeout);
-      await gate;
-      throw new Error("RPC prompt timed out; acceptance may be unknown. Inspect state before retrying.");
-    };
-    const sending = s.manager.send(a.id, "maybe accepted");
-    const halted = await s.manager.intervene(a.id, "halt");
-    assert.equal(halted.hold?.outcome, "failed", "an idle acknowledgement cannot fence a prompt whose acceptance is still pending");
-    assert.throws(() => s.manager.releaseHold(a.id), /in flight/);
-    timeOut();
-    await assert.rejects(sending, /RPC prompt timed out/);
-    assert.equal(s.manager.get(a.id).hold?.outcome, "failed");
-    assert.ok(s.manager.get(a.id).uncertainSubmission);
-    assert.match(s.manager.pendingNotices().findLast(n => n.kind === "human_intervention")!.text, /late run may still start/);
-    assert.throws(() => s.manager.releaseHold(a.id), /uncertain prompt acceptance/);
-    await assert.rejects(s.manager.send(a.id, "unsafe"), /human halt hold/);
-    await s.manager.intervene(a.id, "kill");
-    assert.equal(s.manager.get(a.id).uncertainSubmission, undefined);
-    s.manager.releaseHold(a.id);
-  } finally { await s.cleanup(); }
-});
-
-test("preexisting timeout makes halt confirmation fail even after an idle abort acknowledgement", async () => {
+test("timed-out prompt submission records uncertainSubmission and blocks reuse until close", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("initial");
@@ -775,13 +552,11 @@ test("preexisting timeout makes halt confirmation fail even after an idle abort 
     await assert.rejects(s.manager.send(a.id, "maybe accepted"), /RPC prompt timed out/);
     assert.ok(s.manager.get(a.id).uncertainSubmission);
     assert.deepEqual(requireRegistry(s.dir).agents[0].uncertainSubmission, s.manager.get(a.id).uncertainSubmission);
-    assert.equal((await s.manager.intervene(a.id, "halt")).hold?.outcome, "failed");
-    assert.match(s.manager.get(a.id).hold!.detail!, /acceptance remains unknown/);
-    assert.throws(() => s.manager.releaseHold(a.id), /uncertain prompt acceptance/);
+    await assert.rejects(s.manager.send(a.id, "unsafe"), /uncertain prompt acceptance/);
+    await assert.rejects(s.manager.abort(a.id), /acceptance remains unknown/);
     child.request = request;
     await s.manager.close(a.id);
     assert.equal(s.manager.get(a.id).uncertainSubmission, undefined);
-    s.manager.releaseHold(a.id);
   } finally { await s.cleanup(); }
 });
 
@@ -795,15 +570,12 @@ test("uncertain acceptance survives crash-style reload and cannot be dismissed b
     const registry = join(s.dir, "registry.json");
     const stored = JSON.parse(await readFile(registry, "utf8"));
     stored.agents[0].uncertainSubmission = { at: new Date().toISOString(), reason: "Prompt acceptance timed out" };
-    stored.agents[0].hold = { kind: "halt", at: new Date().toISOString(), outcome: "confirmed" };
     await writeFile(registry, JSON.stringify(stored));
     restored = new SubagentManager(s.dir);
-    assert.equal(restored.get(a.id).hold?.outcome, "failed");
     assert.ok(restored.get(a.id).uncertainSubmission);
     assert.equal((await restored.close(a.id)).outcome, "unconfirmed");
     assert.equal(restored.capacity().live, 1, "a detached unconfirmed process still occupies a slot");
-    assert.throws(() => restored!.releaseHold(a.id), /uncertain prompt acceptance/);
-    await assert.rejects(restored.resume(a.id), /human halt hold/);
+    await assert.rejects(restored.resume(a.id), /unconfirmed/);
   } finally { await restored?.shutdown(); await s.cleanup(); }
 });
 
@@ -950,15 +722,13 @@ test("a wait without a timeout holds until the child settles, and aborting it le
   } finally { await s.cleanup(); }
 });
 
-test("a queued message ends a wait without touching the child, but a hold outranks it", async () => {
+test("a queued message ends a wait without touching the child", async () => {
   const s = await setup();
   try {
     const a = await s.spawn("slow-message");
     let polls = 0;
     assert.equal((await s.manager.wait([a.id], "all", undefined, undefined, () => ++polls >= 3)).wake, "message");
     assert.equal(s.manager.get(a.id).status, "working");
-    await s.manager.intervene(a.id, "halt");
-    assert.equal((await s.manager.wait([a.id], "all", undefined, undefined, () => true)).wake, "hold");
   } finally { await s.cleanup(); }
 });
 
@@ -989,18 +759,6 @@ test("concurrency, reserved flags, env persistence, and cancelled waits", async 
   } finally { await s.cleanup(); }
 });
 
-function workflowJobs(directory: string): AgentJob[] {
-  return ["a", "b"].map(step => ({
-    step, workflow: "workflow-race", cwd: directory, worker: { model: "test/fake:medium", tools: [] },
-    instructions: step, candidate: join(directory, `candidate-${step}`), inputs: {},
-    onChild() {}, onActivity() {},
-  }));
-}
-
-function workflowPolicy(): SubagentPolicy {
-  return { compile: (cwd: string) => ({ cwd, executable: process.execPath, executableArgs: [fixture] }) } as unknown as SubagentPolicy;
-}
-
 test("only shortened display copies write report files; a child retains at most its latest 100 saved reports", async () => {
   const s = await setup();
   try {
@@ -1013,110 +771,4 @@ test("only shortened display copies write report files; a child retains at most 
     assert.equal(files().length, 100);
     assert.equal(r.savedReports!.length, 100);
   } finally { await s.cleanup(); }
-});
-
-test("workflow results use the terminal response independently of retained progress", async () => {
-  const s = await setup();
-  try {
-    const host = managerWorkflowHost(s.manager, workflowPolicy), [job] = workflowJobs(s.dir);
-    job.instructions = "evicted-final";
-    assert.deepEqual(await host.agents([job], [], new AbortController().signal), ["actual final answer"]);
-    job.instructions = "empty-final";
-    await assert.rejects(host.agents([job], [], new AbortController().signal), /no final text/);
-  } finally { await s.cleanup(); }
-});
-
-test("workflow artifacts keep complete answers but fan-in shares one inline budget", async () => {
-  const s = await setup();
-  try {
-    const host = managerWorkflowHost(s.manager, workflowPolicy);
-    const [writer, validator] = workflowJobs(s.dir);
-    writer.instructions = "文".repeat(14000) + "END-VERDICT";
-    const signal = new AbortController().signal;
-    const [reply] = await host.agents([writer], [], signal);
-    candidateDirectory(writer.candidate);
-    const artifact = snapshot(writer.candidate, join(s.dir, "artifact"), reply);
-    assert.ok((await readFile(join(artifact.path, "response.md"), "utf8")).includes("END-VERDICT"));
-    validator.inputs = { first: artifact, second: snapshot(writer.candidate, join(s.dir, "second"), reply) };
-    const [echo] = await host.agents([validator], [], signal);
-    assert.ok(!echo.includes("END-VERDICT"));
-    assert.ok(echo.includes(join(artifact.path, "response.md")) && echo.includes(join(s.dir, "second", "response.md")));
-    assert.ok([...echo].filter(c => c === "文").length <= 12000, "one input budget, not one per file");
-  } finally { await s.cleanup(); }
-});
-
-test("a workflow job reports the original failure and an unconfirmed worker close", async () => {
-  const s = await setup();
-  try {
-    const [job] = workflowJobs(s.dir);
-    job.onChild = id => {
-      const child = (s.manager as any).children.get(id) as RpcChild;
-      child.stop = async () => { delete (child as any).stop; throw new Error("exit not observed"); };
-    };
-    const host = managerWorkflowHost(s.manager, workflowPolicy);
-    job.instructions = "empty-final";
-    await assert.rejects(host.agents([job], [], new AbortController().signal), /no final text[\s\S]*exit not observed/);
-    assert.equal(s.manager.capacity().live, 1);
-  } finally { await s.cleanup(); }
-});
-
-test("workflow group reservation blocks a manual spawn between sequential members", async () => {
-  const s = await setup(parseChildLimit(2));
-  const originalSpawn = s.manager.spawn.bind(s.manager);
-  let firstStarted!: () => void, continueGroup!: () => void;
-  const first = new Promise<void>(resolve => { firstStarted = resolve; });
-  const gate = new Promise<void>(resolve => { continueGroup = resolve; });
-  let workflowSpawns = 0;
-  s.manager.spawn = async (options, reservation) => {
-    const child = await originalSpawn(options, reservation);
-    if (options.workflow && ++workflowSpawns === 1) { firstStarted(); await gate; }
-    return child;
-  };
-  const run = managerWorkflowHost(s.manager, workflowPolicy).agents(workflowJobs(s.dir), [], new AbortController().signal);
-  try {
-    await first;
-    assert.deepEqual(s.manager.capacity(), { limit: 2, live: 1, reserved: 1, available: 0 });
-    await assert.rejects(s.spawn("manual-racer"), /Live-child limit/);
-    assert.equal(s.manager.list().filter(record => record.pid).length, 1);
-    continueGroup();
-    assert.equal((await run).length, 2);
-    assert.equal(s.manager.list().filter(record => record.pid).length, 0);
-    assert.deepEqual(s.manager.capacity(), { limit: 2, live: 0, reserved: 0, available: 2 });
-  } finally {
-    continueGroup();
-    await run.catch(() => {});
-    s.manager.spawn = originalSpawn;
-    await s.cleanup();
-  }
-});
-
-test("cancelled workflow group releases unused reservation and closes partial setup", async () => {
-  const s = await setup(parseChildLimit(2));
-  const originalSpawn = s.manager.spawn.bind(s.manager);
-  let firstStarted!: () => void, continueGroup!: () => void;
-  const first = new Promise<void>(resolve => { firstStarted = resolve; });
-  const gate = new Promise<void>(resolve => { continueGroup = resolve; });
-  let workflowSpawns = 0;
-  s.manager.spawn = async (options, reservation) => {
-    const child = await originalSpawn(options, reservation);
-    if (options.workflow && ++workflowSpawns === 1) { firstStarted(); await gate; }
-    return child;
-  };
-  const controller = new AbortController();
-  const run = managerWorkflowHost(s.manager, workflowPolicy).agents(workflowJobs(s.dir), [], controller.signal);
-  try {
-    await first;
-    controller.abort();
-    continueGroup();
-    await assert.rejects(run, /abort/i);
-    assert.equal(workflowSpawns, 1);
-    assert.equal(s.manager.list().filter(record => record.pid).length, 0);
-    const manual = await s.spawn("capacity-restored");
-    assert.ok(manual.pid);
-  } finally {
-    continueGroup();
-    await run.catch(() => {});
-    s.manager.spawn = originalSpawn;
-    await s.cleanup();
-  }
 });

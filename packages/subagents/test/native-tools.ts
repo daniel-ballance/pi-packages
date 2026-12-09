@@ -5,7 +5,7 @@ import subagents from "../extensions/subagents/index.js";
 import { asHost } from "./host-env.js";
 import { tempRoot } from "./support/temp-root.js";
 
-// Return the full native surface (including opt-in peer tools) without launching children.
+// Return the full native tool surface without launching children.
 export async function nativeTools(): Promise<ToolDefinition[]> {
   const dir = tempRoot("native-tools-"), previous = process.env.PI_CODING_AGENT_DIR;
   const tools: ToolDefinition[] = [], hooks = new Map<string, Function[]>();
@@ -14,7 +14,7 @@ export async function nativeTools(): Promise<ToolDefinition[]> {
     ui: { setStatus() {}, notify() {} } };
   try {
     process.env.PI_CODING_AGENT_DIR = dir;
-    writeFileSync(join(dir, "subagents.json"), JSON.stringify({ version: 1, models: [], tools: ["peer_send"], peerMessageLimit: 1 }));
+    writeFileSync(join(dir, "subagents.json"), JSON.stringify({ version: 1, models: [] }));
     asHost("cli", () => {
       subagents({
         registerFlag() {}, getFlag() { return false; },

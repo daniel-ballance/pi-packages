@@ -26,13 +26,11 @@ test("a crash before the registry rename leaves the archived report and its wake
     assert.equal(m.get(id).readCursor, 0);
     assert.equal(m.get(id).resultReview?.status, "unreviewed");
     const { nextCursor } = m.read(id);
-    await m.intervene(id, "halt");
     m.read(other); // Store the updated first child out of line again.
     await m.shutdown(); m = new SubagentManager(dir);
     assert.equal(m.get(id).readCursor, nextCursor);
     assert.equal(m.get(id).resultReview?.status, "reviewed");
-    assert.equal(m.get(id).hold?.outcome, "confirmed");
-    assert.deepEqual(m.pendingNotices().map(n => n.kind), ["human_intervention", "human_intervention"]);
+    assert.deepEqual(m.pendingNotices(), []);
   } finally { await m.shutdown(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

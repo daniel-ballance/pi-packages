@@ -1,15 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { Static } from "typebox";
-import type { HumanHold, ReadReceipt, ResultReview, Status, SubagentManager, Update } from "./manager.js";
+import type { ReadReceipt, ResultReview, Status, SubagentManager, Update } from "./manager.js";
 import { REPORT_KINDS, updateWindow } from "./read-page.js";
-export const BUSY = new Set<Status>(["starting", "working", "waiting_input", "stopping"]);
-import type { TOOL_SPECS } from "./tool-schemas.js";
-import { MANAGE_TIMEOUT_MS } from "./peer-transport.js";
 
-export type WaitArgs = Static<typeof TOOL_SPECS.subagent_wait.parameters>;
+export const BUSY = new Set<Status>(["starting", "working", "waiting_input", "stopping"]);
 
 export const DEFAULT_WAIT_MODE = "any" as const;
-export const WAKE_REASONS = ["hold", "input", "settled", "child_message", "message", "timeout"] as const;
+export const WAKE_REASONS = ["input", "settled", "message", "timeout"] as const;
 export type WakeReason = typeof WAKE_REASONS[number];
 export const isWakeReason = (value: unknown): value is WakeReason =>
   (WAKE_REASONS as readonly unknown[]).includes(value);
@@ -29,49 +25,6 @@ export function messageLatch(pi?: Pick<ExtensionAPI, "on">): (pending: boolean) 
   };
 }
 
-const RELAY_REPLY_HEADROOM_SECONDS = 30;
-export const RELAY_SEGMENT_SECONDS = MANAGE_TIMEOUT_MS / 1000 - RELAY_REPLY_HEADROOM_SECONDS;
-
-/** What the root sends back for a delegated wait: its report, or fitDelegatedReply's preview of one too large for the pipe. */
-type RelayedWait = { readonly kind: "report"; readonly wake: WakeReason } | { readonly kind: "truncated" };
-
-const parseRelayed = (reply: unknown): RelayedWait => {
-  const fields = typeof reply === "object" && reply !== null ? reply as { wake?: unknown; truncated?: unknown } : {};
-  if (fields.truncated === true) return { kind: "truncated" };
-  if (isWakeReason(fields.wake)) return { kind: "report", wake: fields.wake };
-  throw new Error(`Unexpected reply to a relayed wait: ${String(JSON.stringify(reply)).slice(0, 200)}`);
-};
-
-export async function relayWait(manage: (args: WaitArgs, signal?: AbortSignal) => Promise<unknown>,
-  args: WaitArgs, signal: AbortSignal | undefined, messageQueued: () => boolean): Promise<unknown> {
-  const deadline = args.timeoutSeconds === undefined ? Infinity : Date.now() + args.timeoutSeconds * 1000;
-  let queued = false;
-  while (Date.now() < deadline && !(queued = messageQueued())) {
-    const segment = new AbortController();
-    const follow = () => segment.abort(signal?.reason);
-    signal?.addEventListener("abort", follow, { once: true });
-    const poll = setInterval(() => { if (messageQueued()) { queued = true; segment.abort(); } }, 250);
-    let reply: unknown;
-    try {
-      reply = await manage({ ...args, collect: false,
-        timeoutSeconds: Math.min(RELAY_SEGMENT_SECONDS, Math.ceil((deadline - Date.now()) / 1000)) }, segment.signal);
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (!queued) throw error;
-    } finally {
-      clearInterval(poll);
-      signal?.removeEventListener("abort", follow);
-    }
-    if (queued) break;
-    const relayed = parseRelayed(reply);
-    if (relayed.kind === "truncated" || relayed.wake !== "timeout") break;
-  }
-  signal?.throwIfAborted();
-  const final = await manage({ ...args, timeoutSeconds: 0 }, signal);
-  const relayed = parseRelayed(final);
-  return relayed.kind === "report" && relayed.wake === "timeout" && (queued || messageQueued()) ? { ...final as object, wake: "message" } : final;
-}
-
 export type Report = Readonly<Pick<Update, "kind" | "text" | "truncated" | "fullLength" | "readFull">>;
 
 export interface ChildNews {
@@ -81,10 +34,7 @@ export interface ChildNews {
   readonly activity?: string;
   readonly error?: string;
   readonly unread: number;
-  readonly hold?: Pick<HumanHold, "kind" | "outcome" | "detail">;
   readonly uiRequests?: readonly { readonly id: string; readonly method: string; readonly title?: string }[];
-  readonly depth?: number;
-  readonly parentId?: string;
   readonly resultReview?: { readonly status: ResultReview["status"] };
   readonly reports?: readonly Report[];
 }
@@ -105,16 +55,14 @@ const reportCost = (report: Report) => {
 
 export const withCurrentReviews = (manager: SubagentManager, report: WaitReport): WaitReport =>
   ({ ...report, agents: report.agents.map(news => ({ ...news, resultReview: manager.inbox.reviewStatus(news.id) })) });
-const FINAL_TERMINAL = new Set(["error", "failure", "input_requested", "human_intervention"]);
+const FINAL_TERMINAL = new Set(["error", "failure", "input_requested"]);
 type ReportPlan = { mode: "prefix" } | { mode: "skip" } | { mode: "one"; cursor?: number };
 
 function reportPlan(updates: readonly Update[], final: boolean, status: Status): ReportPlan {
   if (!final) return { mode: "prefix" };
   const reports = updates.filter(update => REPORT_KINDS.has(update.kind));
   const last = reports.at(-1);
-  if (BUSY.has(status) && !(last && FINAL_TERMINAL.has(last.kind))) {
-    return reports.some(update => update.kind === "message") ? { mode: "prefix" } : { mode: "skip" };
-  }
+  if (BUSY.has(status) && !(last && FINAL_TERMINAL.has(last.kind))) return { mode: "skip" };
   return { mode: "one", cursor: last?.cursor };
 }
 
@@ -161,14 +109,14 @@ export function fitWaitUpdates(unread: Update[], final: boolean, status: Status,
   return takePage(plan.mode === "one" && plan.cursor !== undefined ? unread : updateWindow(unread), plan, budget);
 }
 
-export function waitReport(manager: SubagentManager, end: WaitEnd, collect: boolean, callerId?: string,
+export function waitReport(manager: SubagentManager, end: WaitEnd, collect: boolean,
   limits: ReportLimits = { bytes: 24_000, lines: 750 }, final = false) {
   const statuses = end.ids.map(id => manager.inbox.news(id));
   const used = printed({ wake: end.wake, agents: statuses });
   const budget = { bytes: limits.bytes - used.bytes, lines: limits.lines - used.lines };
   const receipts: ReadReceipt[] = [];
   const agents = !collect ? statuses : statuses.map(news => {
-    const page = manager.inbox.prepareWaitPage(news.id, callerId, final, budget);
+    const page = manager.inbox.prepareWaitPage(news.id, final, budget);
     if (!page) return news;
     receipts.push(page.receipt);
     const acknowledged = page.receipt.updates.filter(update => REPORT_KINDS.has(update.kind)).length;
@@ -176,7 +124,7 @@ export function waitReport(manager: SubagentManager, end: WaitEnd, collect: bool
   });
   const report: WaitReport = { wake: end.wake, agents };
   return { report, receipts, acknowledge() {
-    for (const receipt of receipts) manager.inbox.acknowledgeRead(receipt, true, !callerId);
+    for (const receipt of receipts) manager.inbox.acknowledgeRead(receipt, true);
     return withCurrentReviews(manager, report);
   } };
 }

@@ -11,7 +11,6 @@ export interface Update { cursor: number; kind: string; text: string; time: stri
 export interface SavedReport { assignmentId?: string; updateCursor: number; fullLength: number; reviewed?: true; file?: string; text?: string }
 const SAVED_REPORTS = 100;
 const DISPLAY_CHARS = 12_000;
-// Even worst-case JSON escaping fits a page inside both tool and private-pipe limits.
 const PAGE_CHARS = 4_000;
 export interface Notice { id: string; name: string; kind: string; text: string; cursor: number; key: string; requestId?: string; assignmentId?: string; fullLength?: number; readFull?: ReadArgs }
 export interface ReadReceipt { id: string; updates: Update[]; nextCursor: number; uiRequests: Packet[] }
@@ -22,7 +21,6 @@ export class ReportInbox {
   constructor(private options: {
     directory: string;
     lookup: (id: string) => AgentRecord | undefined;
-    attached: (id: string) => boolean;
     mayAnnounce: (id: string, kind: string) => boolean;
     persist: (...changed: AgentRecord[]) => void;
     notify: (notice: Notice) => void;
@@ -33,32 +31,27 @@ export class ReportInbox {
     return record;
   }
   restoreReports(record: AgentRecord) {
-    for (const u of record.updates) if (u.readFull) u.readFull = reportPage(record.id, u.cursor); // pre-page registries
+    for (const u of record.updates) if (u.readFull) u.readFull = reportPage(record.id, u.cursor);
     return this.trimReports(record);
   }
   restoreNotices(notices: Notice[]) {
     // Never reconstruct old notices: they may already have been delivered.
     for (const notice of notices) {
       const record = this.options.lookup(notice.id);
-      if (record && notice.kind !== "input_requested" && (notice.kind === "human_intervention" || !record.observedCursors?.includes(notice.cursor))) this.notices.set(notice.key, notice);
+      if (record && notice.kind !== "input_requested" && !record.observedCursors?.includes(notice.cursor)) {
+        this.notices.set(notice.key, notice);
+      }
     }
   }
   savedNotices() { return [...this.notices.values()]; }
-  parentStopped(id: string) {
-    const released = this.savedNotices().find(notice => this.options.lookup(notice.id)?.parentId === id);
-    if (released) this.options.notify(released);
-  }
-  hasMessage(watched: ReadonlySet<string>, callerId?: string) {
-    return this.savedNotices().some(n => n.kind === "message" && watched.has(n.id) && this.reportsDrainedBy(n.id) === callerId);
-  }
   dismissRoutine(record: AgentRecord) {
-    this.observe(record, this.savedNotices().filter(n => n.id === record.id && n.kind !== "human_intervention").map(n => n.cursor));
+    this.observe(record, this.savedNotices().filter(n => n.id === record.id).map(n => n.cursor));
     this.options.persist(record);
   }
   private trimReports(record: AgentRecord) {
     const saved = record.savedReports;
     if (!saved || saved.length <= SAVED_REPORTS) return;
-    for (const {file} of saved.splice(0, saved.length - SAVED_REPORTS)) {
+    for (const { file } of saved.splice(0, saved.length - SAVED_REPORTS)) {
       if (file && dirname(resolve(file)) === resolve(this.options.directory) && /^[\da-f-]{36}\.report$/.test(basename(file)) && existsSync(file)) unlinkSync(file);
     }
     return true;
@@ -92,7 +85,7 @@ export class ReportInbox {
     if (!this.announce(record, noticeKind, text, update.cursor, requestId)) this.options.persist(record);
   }
   announce(record: AgentRecord, kind: string, text: string, cursor = record.cursor, requestId?: string) {
-    if (!this.options.mayAnnounce(record.id, kind) || (kind !== "human_intervention" && record.observedCursors?.includes(cursor))) return;
+    if (!this.options.mayAnnounce(record.id, kind) || record.observedCursors?.includes(cursor)) return;
     const key = `${record.id}:${cursor}:${kind}`;
     if (this.notices.has(key)) return;
     const saved = record.savedReports?.find(r => r.updateCursor === cursor);
@@ -103,33 +96,15 @@ export class ReportInbox {
       } : {}) };
     this.notices.set(key, notice);
     this.options.persist(record);
-    // Notification scheduling must not prevent a human cancellation; the queue is durable.
-    if (kind === "human_intervention") { try { this.options.notify(notice); } catch { /* retry from persisted queue */ } }
-    else if (!this.routedToParent(notice)) this.options.notify(notice); // Wake the delivery scheduler; don't inject into the parent here.
+    this.options.notify(notice);
     return notice;
   }
-  /**
-   * A nested Child's routine report waits for its own parent, which drains it with its
-   * proxied tools. It stays queued: if that parent stops before reading it, it reaches
-   * the root. Human interventions and input requests (only the root can answer) always do.
-   */
-  private routedToParent(notice: Notice) {
-    if (notice.kind === "human_intervention" || notice.kind === "input_requested") return false;
-    return this.reportsDrainedBy(notice.id) !== undefined;
-  }
-  reportsDrainedBy(id: string): string | undefined {
-    const parentId = this.options.lookup(id)?.parentId;
-    return parentId && this.options.attached(parentId) ? parentId : undefined;
-  }
-  /** Notices for the root Parent now. */
-  pendingNotices(): Notice[] { return [...this.notices.values()].filter(notice => !this.routedToParent(notice)); }
-  /** keepInput: a coordinator's read never settles an input request; only the root can answer it. */
-  private observe(record: AgentRecord, cursors: number[], keepInput = false) {
+  pendingNotices(): Notice[] { return [...this.notices.values()]; }
+  private observe(record: AgentRecord, cursors: number[]) {
     record.observedCursors = [...new Set([...(record.observedCursors ?? []), ...cursors])].sort((a, b) => a - b).slice(-200);
     const seen = new Set(cursors);
     for (const [key, notice] of this.notices) {
-      if (notice.id !== record.id || notice.kind === "human_intervention" || !seen.has(notice.cursor)) continue;
-      if (keepInput && notice.kind === "input_requested") continue;
+      if (notice.id !== record.id || !seen.has(notice.cursor)) continue;
       this.notices.delete(key);
     }
   }
@@ -137,8 +112,7 @@ export class ReportInbox {
     const changed = new Set<AgentRecord>();
     for (const key of keys) {
       const notice = this.notices.get(key);
-      if (notice?.kind === "human_intervention") this.notices.delete(key);
-      else if (notice) {
+      if (notice) {
         const record = this.get(notice.id);
         this.observe(record, [notice.cursor]);
         changed.add(record);
@@ -146,15 +120,14 @@ export class ReportInbox {
     }
     this.options.persist(...changed);
   }
-  /** byRoot false: a coordinator Child read this through its proxied tools. */
-  acknowledgeRead(receipt: ReadReceipt, advanceCursor: boolean, byRoot = true) {
+  acknowledgeRead(receipt: ReadReceipt, advanceCursor: boolean) {
     const record = this.get(receipt.id);
     const cursors = receipt.updates.map(update => update.cursor);
     const requests = new Set(receipt.uiRequests.map(request => request.id));
     for (const notice of this.notices.values()) {
       if (notice.id === record.id && notice.requestId && requests.has(notice.requestId)) cursors.push(notice.cursor);
     }
-    this.observe(record, cursors, !byRoot);
+    this.observe(record, cursors);
     if (receipt.updates.some(u => u.cursor === record.assignment?.resultCursor && !u.truncated)) this.review(record);
     if (advanceCursor) { record.readCursor = Math.max(record.readCursor, receipt.nextCursor); this.advanceConsumed(record); }
     this.options.persist(record);
@@ -202,9 +175,9 @@ export class ReportInbox {
     const start = boundary(offset - from), text = window.slice(start, boundary(offset - from + PAGE_CHARS));
     const data = { id, assignmentId: saved?.assignmentId ?? update?.assignmentId, text, offset: from + start, fullLength, truncated: text.length < fullLength,
       resultReview: record.resultReview && structuredClone(record.resultReview), nextRead: from + start + text.length < fullLength ? reportPage(id, cursor, offset + PAGE_CHARS) : undefined };
-    return { data, acknowledge: (byRoot = true) => {
+    return { data, acknowledge: () => {
       if (data.nextRead) return;
-      this.observe(record, [cursor], !byRoot);
+      this.observe(record, [cursor]);
       if (saved) saved.reviewed = true;
       if (update) update.consumed = true;
       if (record.assignment?.resultCursor === cursor) this.review(record);
@@ -235,21 +208,19 @@ export class ReportInbox {
       gap: record.updates.length > 0 && cursor < record.updates[0].cursor - 1,
       uiRequests: record.uiRequests, sessionFile: record.sessionFile,
       logFile: record.logFile, stderrFile: record.stderrFile, error: record.error,
-      hold: record.hold, assignment: record.assignment, resultReview: record.resultReview,
+      assignment: record.assignment, resultReview: record.resultReview,
       uncertainSubmission: record.uncertainSubmission,
-      coordination: record.config.coordination,
     };
     if (acknowledge) {
       this.acknowledgeRead(result, since === undefined);
       result.resultReview = record.resultReview;
     }
-    // Acknowledgement uses the live receipt above; callers only receive a detached page.
     return structuredClone(result);
   }
   prepareRead(id: string, since?: number) {
     const data = fitUpdateRead(this.read(id, since, false, true), since ?? this.get(id).readCursor);
-    return { data, acknowledge: (byRoot = true) => {
-      this.acknowledgeRead(data, since === undefined, byRoot);
+    return { data, acknowledge: () => {
+      this.acknowledgeRead(data, since === undefined);
       data.resultReview = structuredClone(this.get(id).resultReview);
     } };
   }
@@ -262,14 +233,11 @@ export class ReportInbox {
     return {
       id: record.id, name: record.name, status: record.status, activity: record.activity, error: record.error,
       unread: record.updates.filter(update => update.cursor > record.readCursor && !update.consumed && REPORT_KINDS.has(update.kind)).length,
-      hold: record.hold && { kind: record.hold.kind, outcome: record.hold.outcome, detail: record.hold.detail },
       uiRequests: record.uiRequests.length ? record.uiRequests.map(({ id, method, title }) => ({ id, method, title })) : undefined,
-      depth: record.depth, parentId: record.parentId,
       resultReview: this.reviewStatus(id),
     };
   }
-  prepareWaitPage(id: string, callerId: string | undefined, final: boolean, budget: ReportLimits) {
-    if (this.reportsDrainedBy(id) !== callerId) return;
+  prepareWaitPage(id: string, final: boolean, budget: ReportLimits) {
     const record = this.get(id);
     const unread = record.updates.filter(u => u.cursor > record.readCursor && !u.consumed);
     const page = fitWaitUpdates(unread, final, record.status, budget);

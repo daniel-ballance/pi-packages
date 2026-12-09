@@ -43,7 +43,6 @@ export default function (pi) {
         } else if (!spawned) tool = { name: "subagent_spawn", arguments: {
           name: "worker", task: "Return worker result.", cwd: process.cwd(),
           model: "notification-test/stub:off", tools: [], extensions: [providerFile],
-          coordination: { owns: ["src"], outputs: ["report.md"] },
         } };
         else if (!waited) {
           const ids = spawns.map(idOf);

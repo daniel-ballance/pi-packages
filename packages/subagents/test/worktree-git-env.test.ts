@@ -7,7 +7,6 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import subagents from "../extensions/subagents/index.js";
-import { runCommand } from "../extensions/subagents/src/workflow-host.js";
 import { createWorktree, gitEnv } from "../extensions/subagents/src/worktree.js";
 import { asHost } from "./host-env.js";
 import { git } from "./git.js";
@@ -118,27 +117,6 @@ test("createWorktree and the worktree tool ignore GIT_DIR and write the requeste
   });
 
   assert.deepEqual(problems, []);
-});
-
-test("workflow commands ignore inherited GIT_DIR and run in the named directory", { timeout: 20000, skip: process.platform === "win32" }, async () => {
-  await withDecoy(async (_decoy, target) => {
-    const logDir = tempRoot(`worktree-git-env-log-${process.pid}-`);
-    try {
-      const result = await runCommand(
-        'if [ -n "${GIT_DIR+x}" ]; then printf "git_dir %s\n" "$GIT_DIR"; else printf "git_dir unset\n"; fi; printf "toplevel %s\n" "$(git rev-parse --show-toplevel)"',
-        target.root,
-        {},
-        logDir,
-        new AbortController().signal,
-      );
-      assert.equal(result.code, 0, result.stdout);
-      assert.match(result.stdout, /^git_dir unset\n/, result.stdout);
-      const toplevel = result.stdout.split("\n").find(line => line.startsWith("toplevel "))?.slice("toplevel ".length);
-      assert.equal(realpathSync(toplevel!), realpathSync(target.root));
-    } finally {
-      rmSync(logDir, { recursive: true, force: true });
-    }
-  });
 });
 
 test("gitEnv keeps GIT_CONFIG_COUNT and still ignores GIT_DIR", () => {

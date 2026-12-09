@@ -10,7 +10,7 @@ import { git as runGit } from "./git.js";
 import { tempRoot } from "./support/temp-root.js";
 const cli = fileURLToPath(new URL("./bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
 const fixture = fileURLToPath(new URL("./fixtures/worktree-parent-provider.mjs", import.meta.url));
-const childFixture = fileURLToPath(new URL("./fixtures/peer-provider.mjs", import.meta.url));
+const childFixture = fileURLToPath(new URL("./fixtures/provider.mjs", import.meta.url));
 const extension = fileURLToPath(new URL("../extensions/subagents/index.ts", import.meta.url));
 
 test("a real parent spawns a child in a new git worktree under .pi/worktrees", { timeout: 45000, skip: process.platform === "win32" }, async () => {
@@ -22,7 +22,7 @@ test("a real parent spawns a child in a new git worktree under .pi/worktrees", {
   git("add", "."); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
   if (process.env.PEER_TEST_EXECUTABLE) writeFileSync(join(bin, "pi"), `#!/bin/sh\nexec '${process.env.PEER_TEST_EXECUTABLE}' "$@"\n`, { mode: 0o700 });
   else writeFileSync(join(bin, "pi"), `#!/bin/sh\nexec '${process.execPath}' '${cli}' "$@"\n`, { mode: 0o700 });
-  writeFileSync(join(agentDir, "subagents.json"), JSON.stringify({ version: 1, models: [{ id: "peer-test/stub:off" }], tools: [], extensions: [childFixture] }));
+  writeFileSync(join(agentDir, "subagents.json"), JSON.stringify({ version: 1, models: [{ id: "subagent-test/stub:off" }], tools: [], extensions: [childFixture] }));
   const proof = join(root, "proof.json"), events: Packet[] = []; let stderr = "";
   const parent = new RpcChild({ executable: process.env.PEER_TEST_EXECUTABLE ?? process.execPath,
     args: [...(process.env.PEER_TEST_EXECUTABLE ? [] : [cli]), "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--approve", "-e", extension, "-e", fixture, "--model", "worktree-parent/stub", "--mode", "rpc", "--session", join(root, "parent.jsonl")],

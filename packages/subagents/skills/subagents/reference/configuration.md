@@ -18,30 +18,22 @@ A project override must restate every capability it needs from the global config
 
 ## Fields and defaults
 
-The tool allowlist below governs children. In the root parent, activate deferred management tools with `subagent_catalog({activate:[name]})` or find them with `tool_search`.
+The tool allowlist below governs children. All ten parent management tools are registered directly in TUI and RPC parents.
 
 | Field | Meaning |
 |---|---|
 | `version` | Required, currently `1`. |
 | `models` | Required array of `{ "id": "provider/model:thinking", "description": "optional guidance" }`. Exact identities, no aliases/fallbacks. |
-| `tools` | Allowed tool names; omitted means none. Spawn still chooses an explicit subset. `subagent_*` tools are forbidden, except the seven delegation tools when `maxDepth` is above 1 (see `maxDepth`). |
-| `extensions`, `skills`, `promptTemplates`, `themes` | Allowed explicit resource **files**; omitted means none. Extensions also accept the three [managed built-in identifiers](reference/builtins.md) and `loaded:<name>` (below). Not packages, globs, or directories. |
+| `tools` | Allowed tool names; omitted means none. Spawn still chooses an explicit subset. `subagent_*` tools are never permitted in children. |
+| `extensions`, `skills`, `promptTemplates`, `themes` | Allowed explicit resource **files**; omitted means none. Extensions also accept `loaded:<name>` (below). Not packages, globs, or directories. |
 | `alwaysExtensions`, `alwaysTools` | Entries from `extensions`/`tools` (same strings) added to every child's composition without a parent selection; omitted means none. An always-loaded extension's tools stay inactive unless also selected or listed in `alwaysTools`. Any unavailable always-on entry disables spawning (see diagnostics). |
 | `systemPrompt`, `appendSystemPrompt` | Allow replacing/appending system-prompt text; omitted means false. Omit both spawn arguments to keep Pi's normal prompt behavior. |
 | `contextFiles` | Permit normal AGENTS.md/CLAUDE.md discovery; omitted means false. Children may opt out. This is distinct from the system prompt. |
 | `workingDirectories` | Allowed roots and descendants; default `["."]`. Real paths are checked. |
-| `maxChildren` | Live-process cap, including idle children. `0` disables spawning. `-1` means no cap. A positive safe integer is the cap, up to `Number.MAX_SAFE_INTEGER`. Omitted means 4. Not a cost, token, or tool-execution limit. |
-| `peerMessageLimit` | Integer 0–1000; default 0 disables peer messaging. Positive value caps each directional allowance. Also allowlist `peer_send` and explicitly select it in both participating children. Parent must then connect the pair; no implicit links. |
-| `parentMessageLimit` | Integer 0–1000; omitted means 0, which disables `parent_send`. Positive value caps how many messages a child may send its parent per assignment. Also allowlist `parent_send` and select it per child. |
-| `providerExtensions` | Optional provider ID to an allowlisted extension file or `loaded:<name>`. `compile` adds that file to the child that uses the provider. The spawn does not have to name it. The map is for a provider an extension registers, such as `claude`. Children start with `--no-extensions`. Without the map, the catalog marks those models `requiresExtension`, and a spawn must select the provider's extension itself. |
-| `childSettings` | Optional codemode mode/budget overrides and cache-warming suppression; see [built-ins](reference/builtins.md). |
-| `mcp` | Optional native MCP server/raw-tool grants and explicit credential inheritance consent; see [built-ins](reference/builtins.md). |
-| `maxDepth` | Optional integer 1–4; omitted means 1: Children cannot delegate. Above 1, the `tools` allowlist may include `subagent_catalog`, `subagent_spawn`, `subagent_send`, `subagent_wait`, `subagent_read`, `subagent_close` and `subagent_list`; a parent selects them per Child, never for a Child at the deepest level, and never through `alwaysTools`. To grant `subagent_spawn`, allowlist and select both `subagent_wait` and `subagent_read` with it. The catalog omits `subagent_spawn` if either is unavailable. `maxChildren` still caps live Children across all levels. `0` and `-1` are `maxChildren` values, not `maxDepth`. `maxChildren` of `0` disables spawning at every depth, and `maxChildren` of `-1` removes that cap. `maxDepth` still limits depth. |
-| `loops` | Optional parent wake loops (`subagent_loop`, `/loop`); omitted means disabled. When present, all four fields are required: `enabled` (boolean), `minIntervalMs` (1000–86400000), `maxIterations` (1–10000) and `maxDurationMs` (60000–604800000). They are ceilings: a loop may ask for fewer ticks or a shorter run, never more, and its interval must be shorter than its run's duration. |
+| `maxChildren` | Live-process cap, including idle children. `0` disables spawning. `-1` means no cap. A positive safe integer is the cap, up to `Number.MAX_SAFE_INTEGER`. Omitted means 4 (the built-in fallback uses 6). Not a cost, token, or tool-execution limit. |
+| `providerExtensions` | Optional provider ID to an allowlisted extension file or `loaded:<name>`. `compile` adds that file to the child that uses the provider. The spawn does not have to name it. The map is for a provider an extension registers, such as `claude` or `antigravity`. Children start with `--no-extensions`. Without the map, the catalog marks those models `requiresExtension`, and a spawn must select the provider's extension itself. |
 
-Example loop ceilings: `"loops": { "enabled": true, "minIntervalMs": 60000, "maxIterations": 50, "maxDurationMs": 28800000 }` permits one loop at a time, ticking at most once a minute, 50 times, for up to eight hours. Each tick starts a parent turn and so costs model usage.
-
-Unknown fields and values of the wrong type (including `null`) disable spawning with a diagnostic. Omit an optional field to use its default. There are no `profiles`, per-model tool permissions, routing rules, cost ceilings, benchmark-score fields or automatic escalation settings. Peer-message counts bound exchanges, not token/cost usage; parent-only renewal can grant further exchanges. Descriptions are optional advisory text, not executable policy.
+Unknown fields and values of the wrong type (including `null`) disable spawning with a diagnostic. Omit an optional field to use its default. There are no `profiles`, per-model tool permissions, routing rules, cost ceilings, benchmark-score fields or automatic escalation settings. Descriptions are optional advisory text, not executable policy.
 
 **Relative paths have two different bases:**
 

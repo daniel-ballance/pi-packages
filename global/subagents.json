@@ -94,18 +94,8 @@
     "bash",
     "edit",
     "write",
-    "todo",
-    "parent_send",
-    "subagent_catalog",
-    "subagent_spawn",
-    "subagent_wait",
-    "subagent_read",
-    "subagent_close",
-    "subagent_list",
-    "subagent_send"
+    "todo"
   ],
-  "peerMessageLimit": 0,
-  "parentMessageLimit": 20,
   "extensions": [
     "loaded:claude-subscription",
     "loaded:antigravity-provider",
@@ -125,12 +115,5 @@
   "providerExtensions": {
     "claude": "loaded:claude-subscription",
     "antigravity": "loaded:antigravity-provider"
-  },
-  "maxDepth": 2,
-  "loops": {
-    "enabled": true,
-    "minIntervalMs": 60000,
-    "maxIterations": 50,
-    "maxDurationMs": 28800000
   }
 }

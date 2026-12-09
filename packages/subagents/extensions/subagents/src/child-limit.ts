@@ -19,7 +19,6 @@ export const OMITTED_CHILD_LIMIT: ChildLimit = capped(4);
 export interface Capacity {
   limit: number | "unlimited";
   live: number;
-  reserved: number;
   available: number;
 }
 
@@ -58,15 +57,15 @@ export function permanentRefusal(limit: ChildLimit, count: number): string | und
   }
 }
 
-export function capacityOf(limit: ChildLimit, live: number, reserved: number): Capacity {
+export function capacityOf(limit: ChildLimit, live: number): Capacity {
   const reported = reportedLimit(limit);
   switch (limit.kind) {
     case "off":
-      return { limit: reported, live, reserved, available: 0 };
+      return { limit: reported, live, available: 0 };
     case "capped":
-      return { limit: reported, live, reserved, available: Math.max(0, limit.max - live - reserved) };
+      return { limit: reported, live, available: Math.max(0, limit.max - live) };
     case "unlimited":
-      return { limit: reported, live, reserved, available: Number.MAX_SAFE_INTEGER };
+      return { limit: reported, live, available: Number.MAX_SAFE_INTEGER };
     default: {
       const _exhaustive: never = limit;
       throw new Error(`Unhandled child limit: ${JSON.stringify(_exhaustive)}`);
@@ -74,12 +73,8 @@ export function capacityOf(limit: ChildLimit, live: number, reserved: number): C
   }
 }
 
-export function capacityReachedText(capacity: Pick<Capacity, "limit" | "live">, audience: "manager" | "root" | "nested"): string {
-  const { limit, live } = capacity;
-  if (audience === "manager") return `Live-child limit (${limit}) reached across the whole tree (${live} live); close an idle child first.`;
-  const reached = `Live-child capacity reached (limit ${limit}). Inspect before closing idle workers; held work requires discussion.`;
-  if (audience === "root") return reached;
-  return `${reached} The limit of ${limit} counts every live child in the whole tree (${live} live). You can close only your own idle children. If you have none to reuse or close, do not retry. If you have a way to message your parent, ask it for a slot. Otherwise report the limit in your final reply.`;
+export function capacityReachedText(capacity: Pick<Capacity, "limit" | "live">): string {
+  return `Live-child limit (${capacity.limit}) reached (${capacity.live} live); close an idle child first.`;
 }
 
 export function reportedLimit(limit: ChildLimit): Capacity["limit"] {
@@ -98,4 +93,31 @@ export function limitLabel(reported: unknown): string | undefined {
   if (reported === "unlimited") return "no child limit";
   if (typeof reported === "number" && Number.isSafeInteger(reported) && reported >= 0) return `max ${reported} children`;
   return undefined;
+}
+
+interface TrackedChild {
+  id: string;
+  status: string;
+  pid?: number;
+  uncertainSubmission?: unknown;
+  uiRequests?: unknown[];
+}
+
+const isLive = (child: TrackedChild) => typeof child.pid === "number" && child.pid > 0;
+
+/** Eligibility hints, not authorization: policy and process state are rechecked at invocation. */
+export function recoverySummary(children: readonly TrackedChild[], capacity: Capacity) {
+  const ids = (predicate: (child: TrackedChild) => boolean) => children.filter(predicate).map(child => child.id);
+  return {
+    capacity,
+    idleIds: ids(child => isLive(child) && child.status === "idle" && !child.uncertainSubmission),
+    uncertainIds: ids(child => !!child.uncertainSubmission),
+    guidance: "Inspect before closing idle children. Capacity is a snapshot, not a reservation.",
+    candidates: {
+      send: ids(child => isLive(child) && child.status === "idle" && !child.uncertainSubmission),
+      wait: ids(child => ["starting", "working"].includes(child.status)),
+      respond: ids(child => isLive(child) && child.status === "waiting_input" && !child.uncertainSubmission && !!child.uiRequests?.length),
+      resume: ids(child => !isLive(child) && child.status === "stopped" && !child.uncertainSubmission),
+    },
+  };
 }

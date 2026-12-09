@@ -2,7 +2,7 @@ import type { ReportInbox, Update } from "./report-inbox.js";
 
 export type ReadArgs = { id: string; page: string };
 export const reportPage = (id: string, cursor: number, offset = 0): ReadArgs => ({ id, page: `${cursor}:${offset}` });
-export const REPORT_KINDS: ReadonlySet<string> = new Set(["assistant", "message", "error", "extension_error", "input_requested", "aborted", "completed", "failure", "human_intervention"]);
+export const REPORT_KINDS: ReadonlySet<string> = new Set(["assistant", "error", "extension_error", "input_requested", "aborted", "completed", "failure"]);
 
 export function updateWindow(candidates: Update[]) {
   const updates: Update[] = [];
@@ -24,15 +24,10 @@ export function fitUpdateRead(data: Read, from: number) {
     cursor: u.cursor, kind: u.kind, fullLength: u.fullLength ?? u.text.length, readFull: reportPage(data.id, u.cursor),
   }));
   const page = { ...data, truncated: true, updates: [] as Read["updates"], omittedReports, nextCursor: from, hasMore: true };
-  // Keep supervision even when the task, dialog contents or other metadata alone overflow.
   if (!fitsRead(page)) {
     if (page.assignment) page.assignment = { ...page.assignment, task: page.assignment.task?.slice(0, 256) };
-    delete page.coordination;
-    if (!fitsRead(page)) page.uiRequests = page.uiRequests.map(({id, method, title, readFull}) => ({id, method, title: title?.slice(0, 256), readFull}));
-    if (!fitsRead(page)) {
-      page.error = page.error?.slice(0, 2000);
-      if (page.hold) page.hold = { ...page.hold, detail: page.hold.detail?.slice(0, 2000) };
-    }
+    if (!fitsRead(page)) page.uiRequests = page.uiRequests.map(({ id, method, title, readFull }) => ({ id, method, title: title?.slice(0, 256), readFull }));
+    if (!fitsRead(page)) page.error = page.error?.slice(0, 2000);
   }
   for (const update of data.updates) {
     const ref = omittedReports[0]?.cursor === update.cursor ? omittedReports.shift() : undefined;

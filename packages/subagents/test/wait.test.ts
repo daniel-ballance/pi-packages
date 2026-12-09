@@ -10,17 +10,17 @@ import { tempRoot } from "./support/temp-root.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-pi.mjs", import.meta.url));
 
-async function setup(limit: ChildLimit = parseChildLimit(4), parentMessageLimit = 0) {
+async function setup(limit: ChildLimit = parseChildLimit(4)) {
   const dir = tempRoot("subagent-wait-");
-  const manager = new SubagentManager(dir, () => {}, () => {}, limit, undefined, 0, parentMessageLimit);
-  const spawn = async (name: string, task = name, parentId?: string) => {
-    const child = await manager.spawn({ name, task, cwd: dir, executable: process.execPath, executableArgs: [fixture], parentId });
+  const manager = new SubagentManager(dir, () => {}, () => {}, limit);
+  const spawn = async (name: string, task = name) => {
+    const child = await manager.spawn({ name, task, cwd: dir, executable: process.execPath, executableArgs: [fixture] });
     await manager.wait([child.id], "all", 2000);
     return child.id;
   };
   const settled = (...ids: string[]): WaitEnd => ({ wake: "settled", ids });
-  const acknowledge = (receipts: ReturnType<typeof waitReport>["receipts"], byRoot = true) => {
-    for (const receipt of receipts) manager.acknowledgeRead(receipt, true, byRoot);
+  const acknowledge = (receipts: ReturnType<typeof waitReport>["receipts"]) => {
+    for (const receipt of receipts) manager.acknowledgeRead(receipt, true);
   };
   const printedBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value, null, 2));
   const replaceUpdates = (id: string, rows: { kind: string; text: string }[]) => {
@@ -72,7 +72,7 @@ test("final keeps the last assistant report and acknowledges the rest", async ()
     await s.manager.wait([id], "all", 2000);
     await s.manager.send(id, "done");
     await s.manager.wait([id], "all", 2000);
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, true);
     assert.deepEqual(report.agents[0].reports, [{ kind: "assistant", text: "3:done" }]);
     assert.equal(report.agents[0].unread, 0);
     s.acknowledge(receipts);
@@ -81,25 +81,11 @@ test("final keeps the last assistant report and acknowledges the rest", async ()
   } finally { await s.cleanup(); }
 });
 
-test("final returns a human intervention when that is the last update", async () => {
-  const s = await setup();
-  try {
-    const id = await s.spawn("held");
-    const record = s.manager.get(id);
-    record.updates.push({ cursor: record.cursor + 1, kind: "human_intervention", text: "halt", time: record.updatedAt });
-    record.cursor += 1;
-    const { report, receipts } = waitReport(s.manager, { wake: "hold", ids: [id] }, true, undefined, undefined, true);
-    assert.deepEqual(report.agents[0].reports, [{ kind: "human_intervention", text: "halt" }]);
-    s.acknowledge(receipts);
-    assert.equal(s.manager.read(id, undefined, false).updates.some(update => update.kind === "assistant"), false);
-  } finally { await s.cleanup(); }
-});
-
 test("final returns the error report when that is the last update", async () => {
   const s = await setup();
   try {
     const id = await s.spawn("broken", "error");
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, true);
     assert.deepEqual(report.agents[0].reports?.map(item => item.kind), ["error"]);
     s.acknowledge(receipts);
     assert.equal(s.manager.read(id, undefined, false).updates.some(update => update.kind === "assistant"), false);
@@ -116,7 +102,7 @@ test("final returns an input request and leaves a working sibling unread", async
     record.cursor += 1;
     const end = await s.manager.wait([asking, busy], "all", 50);
     assert.equal(end.wake, "input");
-    const { report, receipts } = waitReport(s.manager, end, true, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, end, true, undefined, true);
     assert.equal(report.wake, "input");
     assert.deepEqual(report.agents[0].reports?.map(item => item.kind), ["input_requested"]);
     assert.equal(report.agents[1].reports, undefined);
@@ -127,20 +113,6 @@ test("final returns an input request and leaves a working sibling unread", async
   } finally { await s.cleanup(); }
 });
 
-test("final still returns a message from a working child and acknowledges it", async () => {
-  const s = await setup(parseChildLimit(4), 3);
-  try {
-    const id = await s.spawn("scout", "until-abort");
-    (s.manager as unknown as { messageParent(record: unknown, message: string): void }).messageParent(s.manager.get(id), "change of plan");
-    const end = await s.manager.wait([id], "all", 1000);
-    assert.equal(end.wake, "child_message");
-    const { report, receipts } = waitReport(s.manager, end, true, undefined, undefined, true);
-    assert.deepEqual(report.agents[0].reports, [{ kind: "message", text: "change of plan" }]);
-    s.acknowledge(receipts);
-    assert.equal((await s.manager.wait([id], "all", 50)).wake, "timeout");
-  } finally { await s.cleanup(); }
-});
-
 test("collect false returns status only even when final is true", async () => {
   const s = await setup();
   try {
@@ -148,7 +120,7 @@ test("collect false returns status only even when final is true", async () => {
     await s.manager.send(id, "later");
     await s.manager.wait([id], "all", 2000);
     const before = s.manager.pendingNotices();
-    const { report, receipts } = waitReport(s.manager, s.settled(id), false, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), false, undefined, true);
     assert.deepEqual(receipts, []);
     assert.equal(report.agents[0].reports, undefined);
     assert.equal(report.agents[0].unread, 2);
@@ -163,7 +135,7 @@ test("a final report that does not fit stays unread and earlier reports are ackn
     await s.manager.send(id, "y".repeat(2000));
     await s.manager.wait([id], "all", 2000);
     const limits = { bytes: s.printedBytes(waitReport(s.manager, s.settled(id), false).report) + 500, lines: 750 };
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, limits, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, limits, true);
     assert.equal(report.agents[0].reports, undefined);
     assert.equal(report.agents[0].unread, 1);
     s.acknowledge(receipts);
@@ -177,7 +149,7 @@ for (const kind of ["aborted", "completed", "extension_error"]) {
     try {
       const id = await s.spawn("settled");
       s.replaceUpdates(id, [{ kind: "sent", text: "sent" }, { kind, text: kind }, { kind: "lifecycle", text: "lifecycle" }]);
-      const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, undefined, true);
+      const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, true);
       assert.deepEqual(report.agents[0].reports, [{ kind, text: kind }]);
       assert.equal(report.agents[0].unread, 0);
       s.acknowledge(receipts);
@@ -196,7 +168,7 @@ test("final returns a small last report past the read page and a later read is e
       { kind: "assistant", text: "c".repeat(12000) },
       { kind: "assistant", text: "done" },
     ]);
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, true);
     assert.deepEqual(report.agents[0].reports, [{ kind: "assistant", text: "done" }]);
     assert.equal(report.agents[0].unread, 0);
     s.acknowledge(receipts);
@@ -209,7 +181,7 @@ test("final returns the aborted report when an assistant precedes it and acknowl
   try {
     const id = await s.spawn("cancelled");
     s.replaceUpdates(id, [{ kind: "assistant", text: "progress" }, { kind: "aborted", text: "aborted" }, { kind: "lifecycle", text: "lifecycle" }]);
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, undefined, true);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, true);
     assert.deepEqual(report.agents[0].reports, [{ kind: "aborted", text: "aborted" }]);
     assert.equal(report.agents[0].unread, 0);
     s.acknowledge(receipts);
@@ -228,8 +200,8 @@ test("final does not charge earlier reports against the cap", async () => {
       ids.push(id);
     }
     const limits = { bytes: s.printedBytes(waitReport(s.manager, s.settled(...ids), false).report) + 800, lines: 750 };
-    const open = waitReport(s.manager, s.settled(...ids), true, undefined, limits);
-    const closed = waitReport(s.manager, s.settled(...ids), true, undefined, limits, true);
+    const open = waitReport(s.manager, s.settled(...ids), true, limits);
+    const closed = waitReport(s.manager, s.settled(...ids), true, limits, true);
     assert.ok(s.printedBytes(closed.report) <= limits.bytes);
     assert.deepEqual(closed.report.agents.map(agent => agent.reports?.map(item => item.text)), [["2:done"], ["2:done"], ["2:done"]]);
     assert.ok((open.report.agents.reduce((sum, agent) => sum + (agent.reports?.length ?? 0), 0)) < 3);
@@ -255,12 +227,12 @@ test("reports fill the room the status entries leave, as a contiguous prefix wit
     await s.manager.send(id, "y".repeat(2000));
     await s.manager.wait([id], "all", 2000);
     const limits = { bytes: s.printedBytes(waitReport(s.manager, s.settled(id), false).report) + 2500, lines: 750 };
-    const first = waitReport(s.manager, s.settled(id), true, undefined, limits);
+    const first = waitReport(s.manager, s.settled(id), true, limits);
     assert.deepEqual(first.report.agents[0].reports?.map(report => report.text), [`1:${"x".repeat(2000)}`]);
     assert.equal(first.report.agents[0].unread, 1);
     assert.ok(s.printedBytes(first.report) <= limits.bytes);
     s.acknowledge(first.receipts);
-    const second = waitReport(s.manager, s.settled(id), true, undefined, limits);
+    const second = waitReport(s.manager, s.settled(id), true, limits);
     assert.deepEqual(second.report.agents[0].reports?.map(report => report.text), [`2:${"y".repeat(2000)}`]);
     assert.equal(second.report.agents[0].unread, 0);
   } finally { await s.cleanup(); }
@@ -271,7 +243,7 @@ test("a first report too large for the room is not returned and stays unread", a
   try {
     const id = await s.spawn("long", "x".repeat(2000));
     const limits = { bytes: s.printedBytes(waitReport(s.manager, s.settled(id), false).report) + 500, lines: 750 };
-    const { report, receipts } = waitReport(s.manager, s.settled(id), true, undefined, limits);
+    const { report, receipts } = waitReport(s.manager, s.settled(id), true, limits);
     assert.equal(report.agents[0].reports, undefined);
     assert.equal(report.agents[0].unread, 1);
     s.acknowledge(receipts);
@@ -285,28 +257,11 @@ test("a large selection trims reports to stay inside the limit instead of spilli
   try {
     const ids = await Promise.all(["a", "b", "c", "d", "e", "f"].map(name => s.spawn(name, `${name}:${"z".repeat(1500)}`)));
     const limits = { bytes: 6000, lines: 750 };
-    const { report } = waitReport(s.manager, s.settled(...ids), true, undefined, limits);
+    const { report } = waitReport(s.manager, s.settled(...ids), true, limits);
     const returned = report.agents.reduce((sum, agent) => sum + (agent.reports?.length ?? 0), 0);
     assert.ok(s.printedBytes(report) <= limits.bytes);
     assert.ok(returned >= 1 && returned < ids.length, String(returned));
     assert.equal(returned + report.agents.reduce((sum, agent) => sum + agent.unread, 0), ids.length);
-  } finally { await s.cleanup(); }
-});
-
-test("a root wait leaves a live coordinator's child to it, and the coordinator's wait collects that child", async () => {
-  const s = await setup();
-  try {
-    const coordinator = await s.spawn("coordinator");
-    const worker = await s.spawn("worker", "worker", coordinator);
-    const root = waitReport(s.manager, s.settled(coordinator, worker), true);
-    assert.deepEqual(root.report.agents.map(agent => agent.reports?.map(report => report.text)), [["1:coordinator"], undefined]);
-    assert.equal(root.report.agents[1].unread, 1);
-    s.acknowledge(root.receipts);
-    assert.ok(s.manager.read(worker, undefined, false).updates.some(update => update.text === "1:worker"), "still unread for the coordinator");
-    const delegated = waitReport(s.manager, s.settled(worker), true, coordinator);
-    assert.deepEqual(delegated.report.agents[0].reports, [{ kind: "assistant", text: "1:worker" }]);
-    s.acknowledge(delegated.receipts, false);
-    assert.deepEqual(s.manager.read(worker, undefined, false).updates, []);
   } finally { await s.cleanup(); }
 });
 

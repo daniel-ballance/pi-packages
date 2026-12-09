@@ -22,6 +22,7 @@ for (const host of ["cli", "t3"]) test(`the ${host} RPC parent discovers only it
     const reply = output.trim().split("\n").map(line => JSON.parse(line)).find(e => e.command === "get_commands");
     assert.equal(reply?.success, true);
     const names = reply.data.commands.map((c: { name: string }) => c.name);
-    for (const name of ["subagents", "workflows", "loop", "skill:subagents", "skill:workflows"]) assert.equal(names.includes(name), host === "cli", name);
+    for (const name of ["subagents", "skill:subagents"]) assert.equal(names.includes(name), host === "cli", name);
+    for (const removed of ["workflows", "loop", "skill:workflows"]) assert.equal(names.includes(removed), false, removed);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });

@@ -21,26 +21,15 @@ function render(action: Action, details: unknown, expanded = false, width = 120,
   return subagentRenderers(action).renderResult(result(details), { expanded, isPartial: false }, theme, { ...context(), ...(args ? { args } : {}) }).render(width).join("\n");
 }
 
-test("all subagent tools register call/result renderers without changing execution schemas", async () => {
+test("all subagent tools register direct call/result renderers without changing execution schemas", async () => {
   const tools = await nativeTools();
-  assert.equal(tools.length, 19);
+  assert.equal(tools.length, 10);
   for (const tool of tools) {
     assert.equal(typeof tool.renderCall, "function", tool.name);
     assert.equal(typeof tool.renderResult, "function", tool.name);
     assert.equal(typeof tool.execute, "function", tool.name);
+    assert.notEqual(tool.exposure, "deferred", tool.name);
   }
-});
-
-test("peer renderers show directional budgets and receipt state with bounded widths", () => {
-  const data = { links: [{ a: "A", b: "B", enabled: true, ab: { used: 1, limit: 2 }, ba: { used: 0, limit: 2 } }],
-    messages: [{ sender: "A", recipient: "B", status: "received", id: "peer-123", message: "private body" }], gap: true, hasMore: true, nextCursor: 5 };
-  const text = render("peers", data);
-  assert.match(text, /A ↔ B · connected/); assert.match(text, /→ 1\/2 used · ← 0\/2 used/);
-  assert.match(text, /received/); assert.match(text, /history gap/); assert.match(text, /cursor 5/);
-  assert.doesNotMatch(text, /private body/);
-  assert.match(render("peers", data, true), /private body/);
-  assert.match(render("renew", { sender: "A", recipient: "B", generation: 2, remaining: 3 }), /generation 2 · 3 remaining/);
-  for (const line of render("peers", data, false, 30).split("\n")) assert.ok(visibleWidth(line) <= 30);
 });
 
 test("spawn card shows name, state and model, and a short task line from the call", () => {
@@ -83,15 +72,8 @@ test("read foregrounds the latest assistant reply, not lifecycle and sent echoes
   assert.match(render("read", { ...details, updates: [] }), /no new updates/);
 });
 
-test("read page and unconfirmed stop cards show position and failed process IDs", () => {
+test("read page shows position", () => {
   assert.match(render("read", { ...child, text: "answer", offset: 4000, fullLength: 9000 }), /4001.?.*4006.*9000/);
-  for (const action of ["abort", "close"] as const) {
-    const card = render(action, { ...child, status: "stopped", outcome: "unconfirmed", targetOutcome: "unconfirmed", subtreeFailures: ["desc: no exit"] });
-    assert.ok(card.includes("unconfirmed") && card.includes("desc") && card.includes(child.id), card);
-    const ids = ["subagent-11111111","subagent-22222222","subagent-33333333"];
-    const narrow = render(action, { ...child, outcome:"unconfirmed", subtreeFailures:ids.map(id => id + ": uncertain") }, false, 32);
-    assert.ok(ids.every(id => narrow.includes(id)), narrow);
-  }
 });
 
 test("read keeps failures, pending dialogs, history gaps and pagination visible", () => {
@@ -124,7 +106,7 @@ test("catalog summarizes capabilities without dumping policy guidance", () => {
 
 test("each wake reason but settled draws its banner above the children", () => {
   const banners: { [W in WakeReason]: RegExp | undefined } = {
-    hold: /human hold/, input: /input required/, settled: undefined, child_message: /message from a child/, message: /message queued/, timeout: /wait timed out/,
+    input: /input required/, settled: undefined, message: /message queued/, timeout: /wait timed out/,
   };
   const working = { id: child.id, name: child.name, status: "working", activity: "Tool: bash", unread: 0 };
   for (const wake of WAKE_REASONS) {
@@ -132,15 +114,6 @@ test("each wake reason but settled draws its banner above the children", () => {
     assert.match(text, /footer-smoke-test working/, wake);
     for (const [other, banner] of Object.entries(banners)) if (banner) assert.equal(banner.test(text), other === wake, `${wake}: ${other}`);
   }
-});
-
-test("a child_message wait previews the message of a child that is still working", () => {
-  const working = { id: "sa-1", name: "scout", status: "working", unread: 0, reports: [{ kind: "message", text: "The API is v2, not v1: plan B." }] };
-  const text = render("wait", { wake: "child_message", agents: [working] });
-  assert.match(text, /message from a child/);
-  assert.match(text, /scout \(message\): The API is v2, not v1: plan B\./);
-  const read = render("read", { id: "sa-1", name: "scout", status: "working", updates: [{ cursor: 3, kind: "message", text: "Blocked on credentials." }] });
-  assert.match(read, /message: Blocked on credentials\./);
 });
 
 test("a wait draws returned reports as reviewed with a preview, and counts the reports it did not show", () => {
@@ -160,7 +133,6 @@ test("a wait result from before wake reasons still draws its children, and list 
   assert.match(render("list", { agents: [] }), /no subagents tracked/);
   const agents = [...Array.from({ length: 4 }, () => child), { ...child, status: "failed" }];
   assert.match(render("list", { agents }), /1 more children \(1 need attention\)/);
-  assert.match(render("list", { agents: [...agents.slice(0, 4), { ...child, hold: { kind: "halt" } }] }), /1 more children \(1 need attention\)/);
 });
 
 test("plain errors, partial results and spilled results remain intelligible", () => {
@@ -178,7 +150,7 @@ test("plain errors, partial results and spilled results remain intelligible", ()
 });
 
 test("renderers handle partial arguments and use bounded call headers", () => {
-  for (const action of ["catalog", "spawn", "list", "send", "read", "wait", "abort", "close", "resume", "respond", "workflow-start", "workflow-inspect", "workflow-control"] as const) {
+  for (const action of ["catalog", "spawn", "list", "send", "read", "wait", "abort", "close", "resume", "respond"] as const) {
     const call = subagentRenderers(action).renderCall({}, theme, context());
     assert.equal(call.render(60).length, 1);
     assert.match(call.render(60)[0], /^subagents • /);
@@ -187,7 +159,7 @@ test("renderers handle partial arguments and use bounded call headers", () => {
 });
 
 test("call rows identify the package, then the thing, action and parameters", () => {
-  const names = (kind: "child" | "workflow", id: string) => kind === "child" ? ({ "subagent-1": "footer-smoke-test", "subagent-2": "worker-b" } as Record<string, string>)[id] : id === "workflow-1" ? "autonomous repair" : undefined;
+  const names = (id: string) => ({ "subagent-1": "footer-smoke-test", "subagent-2": "worker-b" } as Record<string, string>)[id];
   const line = (action: Parameters<typeof subagentRenderers>[0], args: Record<string, unknown>) =>
     subagentRenderers(action, names).renderCall(args, theme, { argsComplete: true } as ReturnType<typeof context>).render(160)[0];
   assert.equal(line("catalog", {}), "subagents • catalog");
@@ -205,18 +177,12 @@ test("call rows identify the package, then the thing, action and parameters", ()
   assert.equal(line("wait", { ids: ["subagent-1", "subagent-2"], mode: "any" }), "subagents • wait footer-smoke-test worker-b until news");
   assert.equal(line("wait", {}), "subagents • wait until news");
   assert.equal(line("wait", { timeoutSeconds: 30 }), "subagents • wait 30s");
-  assert.equal(line("connect", { a: "subagent-1", b: "subagent-2", limit: 5 }), "subagents • footer-smoke-test • connect worker-b (limit 5)");
-  assert.equal(line("peers", {}), "subagents • peers");
   assert.equal(line("respond", { id: "subagent-1", requestId: "ui-1", confirmed: true }), "subagents • footer-smoke-test • respond confirmed");
-  assert.equal(line("workflow-start", { path: "skills/workflows/examples/repair.json" }), "subagents • workflow start skills/workflows/examples/repair.json");
-  assert.equal(line("workflow-inspect", {}), "subagents • workflows");
-  assert.equal(line("workflow-inspect", { id: "workflow-1", step: "build" }), "subagents • autonomous repair • inspect build");
-  assert.equal(line("workflow-control", { id: "workflow-1", action: "resume", retry: ["build", "test"] }), "subagents • autonomous repair • resume build test");
   assert.equal(line("read", { id: "missing" }), "subagents • missing • read");
 });
 
 test("a multi-child wait header paints every visible child name in accent", () => {
-  const names = ["arena-runner-1-opus", "arena-runner-2-sol", "arena-runner-3"];
+  const names = ["runner-1-opus", "runner-2-sol", "runner-3"];
   const styledTheme = {
     fg: (color: string, text: string) => {
       const code = color === "accent" ? "35" : color === "toolOutput" ? "32" : undefined;
@@ -226,19 +192,16 @@ test("a multi-child wait header paints every visible child name in accent", () =
   } as Theme;
   const spans = (line: string) => [...line.matchAll(/\x1b\[(\d+)m([^\x1b]*)/g)].map(match => ({ color: match[1], text: match[2] }));
   const header = (ids: string[], width: number, args: Record<string, unknown> = {}) =>
-    subagentRenderers("wait", (_kind, id) => id).renderCall({ ids, ...args }, styledTheme, { ...context(), argsComplete: true }).render(width)[0];
+    subagentRenderers("wait", id => id).renderCall({ ids, ...args }, styledTheme, { ...context(), argsComplete: true }).render(width)[0];
   const accentText = (line: string) => spans(line).filter(span => span.color === "35").map(span => span.text);
   const wide = header(names, 160);
   assert.equal(stripVTControlCharacters(wide), `subagents • wait ${names.join(" ")} until news`);
   assert.deepEqual(accentText(wide), names);
   const pair = names.slice(0, 2);
   assert.deepEqual(accentText(header(pair, 59)), pair);
-  const narrow = header(pair, 50);
-  assert.equal(visibleWidth(narrow), 50);
-  assert.deepEqual(accentText(narrow), ["arena-runner-1-opus", "arena-runn"]);
-  for (const line of [wide, header(pair, 59), narrow]) {
-    for (const span of spans(line)) if (span.text.includes("arena")) assert.equal(span.color, "35", JSON.stringify(line));
-  }
+  const narrow = header(pair, 38);
+  assert.equal(visibleWidth(narrow), 38);
+  assert.deepEqual(accentText(narrow), ["runner-1-opus", "runn"]);
   const explicitAll = header(pair, 160, { mode: "all" });
   assert.deepEqual(accentText(explicitAll), pair);
   assert.equal(spans(explicitAll).some(span => span.color === "32" && span.text === "all"), true, JSON.stringify(explicitAll));
@@ -251,7 +214,6 @@ test("call-header separators use the same glyph, color and font weight", () => {
   } as Theme;
   for (const [action, args, expected] of [
     ["read", { id: "child-1" }, "subagents • final-packaging-review • read"],
-    ["workflow-inspect", { id: "workflow-1" }, "subagents • final-packaging-review • inspect"],
     ["catalog", {}, "subagents • catalog"],
   ] as const) {
     const line = subagentRenderers(action, () => "final-packaging-review")
@@ -275,18 +237,6 @@ test("chrome and display names are lowercase without altering payloads, identifi
   const unknown = subagentRenderers("read").renderCall({ id: "Agent-ABC" }, theme, context()).render(100).join("\n");
   assert.match(unknown, /Agent-ABC/);
   assert.doesNotMatch(render("read", child), /✓ idle/);
-  assert.match(render("read", { ...child, hold: { kind: "halt" } }), /= footer-smoke-test held/);
-  assert.match(render("read", { ...child, hold: { kind: "halt" } }), /↳ halt · 1 turn/);
-});
-
-test("overlap warning owner names are lowercase while paths and expanded payloads retain case", () => {
-  const data = { ...child, coordinationWarnings: [{ id: "Agent-ABC", name: "Halt Smoke", path: "/Project/OutputCase.md" }] };
-  const before = JSON.stringify(data);
-  const text = render("spawn", data);
-  assert.match(text, /work-area overlap: \/Project\/OutputCase.md · halt smoke/);
-  assert.doesNotMatch(text, /Halt Smoke/);
-  assert.match(render("spawn", data, true), /"name": "Halt Smoke"/);
-  assert.equal(JSON.stringify(data), before);
 });
 
 test("collapsed previews are bounded in physical rows and strip child terminal controls", () => {
@@ -297,7 +247,6 @@ test("collapsed previews are bounded in physical rows and strip child terminal c
     const lines = component.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width), `width ${width}`);
     assert.ok(lines.length <= 10);
-    // Pi's truncator adds its own SGR resets; child escapes must not survive.
     assert.doesNotMatch(lines.join(""), /\x1b\[2J|\x1b\[31m|fake-title|\x00/);
     component.invalidate();
     assert.deepEqual(component.render(width), lines);

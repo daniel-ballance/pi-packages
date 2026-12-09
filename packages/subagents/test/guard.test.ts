@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import childGuard from "../extensions/subagents/src/child-guard.js";
 import subagents from "../extensions/subagents/index.js";
 import { nativeTools } from "./native-tools.js";
@@ -31,34 +31,15 @@ test("child guard hides recursive and unselected tools and blocks later reactiva
   }
 });
 
-test("peer send call row names the recipient and previews the message", () => {
-  const oldTools = process.env.PI_SUBAGENT_ALLOWED_TOOLS;
-  const oldFd = process.env.PI_SUBAGENT_PEER_FD;
-  process.env.PI_SUBAGENT_ALLOWED_TOOLS = JSON.stringify(["peer_send"]);
-  process.env.PI_SUBAGENT_PEER_FD = "3";
-  const tools = new Map<string, { name: string; renderCall?: Function }>();
-  try {
-    childGuard({
-      on() {}, registerCommand() {},
-      registerTool(tool: { name: string; renderCall?: Function }) { tools.set(tool.name, tool); },
-      getActiveTools: () => [], setActiveTools() {},
-    } as unknown as ExtensionAPI);
-    const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as Theme;
-    const line = tools.get("peer_send")!.renderCall!({ recipient: "reviewer", message: "Remember kiwi" }, theme, { argsComplete: true }).render(80)[0];
-    assert.equal(line.trimEnd(), "reviewer • send Remember kiwi");
-  } finally {
-    if (oldTools === undefined) delete process.env.PI_SUBAGENT_ALLOWED_TOOLS;
-    else process.env.PI_SUBAGENT_ALLOWED_TOOLS = oldTools;
-    if (oldFd === undefined) delete process.env.PI_SUBAGENT_PEER_FD;
-    else process.env.PI_SUBAGENT_PEER_FD = oldFd;
-  }
-});
-
-test("managed source checks reject replacement tools and suppress inherited warming", () => {
-  const saved = { policy: process.env.PI_SUBAGENT_POLICY, tools: process.env.PI_SUBAGENT_ALLOWED_TOOLS };
+test("managed source checks reject replacement tools, virtual/mismatched models, and register ambient MCP guard", () => {
+  const saved = {
+    sources: process.env.PI_SUBAGENT_TOOL_SOURCES,
+    model: process.env.PI_SUBAGENT_MODEL,
+    tools: process.env.PI_SUBAGENT_ALLOWED_TOOLS,
+  };
   process.env.PI_SUBAGENT_ALLOWED_TOOLS = JSON.stringify(["read"]);
-  process.env.PI_SUBAGENT_POLICY = JSON.stringify({ version: 1, builtins: [], toolSources: { read: "builtin:read" },
-    model: "test/stub:off", settings: { cacheWarming: "off" }, mcp: { servers: [], inheritCredentials: false }, agentDir: "/unused", projectTrusted: false });
+  process.env.PI_SUBAGENT_TOOL_SOURCES = JSON.stringify({ read: "builtin:read" });
+  process.env.PI_SUBAGENT_MODEL = "test/stub:off";
   const hooks = new Map<string, Function>();
   let source = "builtin:read";
   try {
@@ -67,7 +48,7 @@ test("managed source checks reject replacement tools and suppress inherited warm
       getActiveTools: () => ["read"], setActiveTools() {},
       getAllTools: () => [{ name: "read", exposure: "direct", sourceInfo: { path: source } }],
     } as unknown as ExtensionAPI);
-    assert.deepEqual(hooks.get("cache_warming_decision")!({ action: "warm" }), { action: "stop" });
+    assert.equal(typeof hooks.get("mcp_servers_change"), "function");
     const ctx = { model: { provider: "test", id: "stub", api: "test" } };
     assert.equal(hooks.get("tool_call")!({ toolName: "read" }, ctx), undefined);
     source = "/unselected/override.ts";
@@ -76,7 +57,8 @@ test("managed source checks reject replacement tools and suppress inherited warm
     assert.equal(hooks.get("tool_call")!({ toolName: "read" }, { model: { ...ctx.model, api: "pi-virtual" } }).block, true);
     assert.equal(hooks.get("tool_call")!({ toolName: "read" }, { model: { ...ctx.model, id: "different" } }).block, true);
   } finally {
-    if (saved.policy === undefined) delete process.env.PI_SUBAGENT_POLICY; else process.env.PI_SUBAGENT_POLICY = saved.policy;
+    if (saved.sources === undefined) delete process.env.PI_SUBAGENT_TOOL_SOURCES; else process.env.PI_SUBAGENT_TOOL_SOURCES = saved.sources;
+    if (saved.model === undefined) delete process.env.PI_SUBAGENT_MODEL; else process.env.PI_SUBAGENT_MODEL = saved.model;
     if (saved.tools === undefined) delete process.env.PI_SUBAGENT_ALLOWED_TOOLS; else process.env.PI_SUBAGENT_ALLOWED_TOOLS = saved.tools;
   }
 });
@@ -88,13 +70,21 @@ test("management extension registers nothing inside a marked child", () => {
   finally { if (old === undefined) delete process.env.PI_SUBAGENT; else process.env.PI_SUBAGENT = old; }
 });
 
-test("ordinary delegation is direct; history, recovery, loops, workflows and peers are searchable", async () => {
+test("all ten subagent tools are registered directly", async () => {
   const tools = await nativeTools();
-  assert.deepEqual(tools.filter(t => (t.exposure ?? "direct") === "direct").map(t => t.name).sort(),
-    ["subagent_catalog", "subagent_close", "subagent_read", "subagent_respond", "subagent_send", "subagent_spawn", "subagent_wait"]);
-  for (const op of ["list", "abort", "resume", "release_hold", "loop", "workflow_start", "workflow_inspect", "workflow_control", "connect", "disconnect", "renew", "peers"]) {
-    assert.equal(tools.find(t => t.name === `subagent_${op}`)?.exposure, "deferred", op);
-  }
+  assert.deepEqual(tools.filter(t => (t.exposure ?? "direct") === "direct").map(t => t.name).sort(), [
+    "subagent_abort",
+    "subagent_catalog",
+    "subagent_close",
+    "subagent_list",
+    "subagent_read",
+    "subagent_respond",
+    "subagent_resume",
+    "subagent_send",
+    "subagent_spawn",
+    "subagent_wait",
+  ]);
+  assert.equal(tools.length, 10);
 });
 
 test("agent-facing spawn schema has no raw argument, executable or environment escape hatch", async () => {
@@ -104,12 +94,8 @@ test("agent-facing spawn schema has no raw argument, executable or environment e
   assert.ok(schema.required.includes("model"));
   assert.ok(schema.required.includes("tools"));
   assert.match(schema.properties.tools.description, /alwaysTools/);
-  assert.match(tools.find(t => t.name === "subagent_close").description, /subtree|descendants/);
   const wait = tools.find(t => t.name === "subagent_wait");
   assert.match(wait.description, /end your turn.*reports wake you/i);
   assert.match(wait.description, /ids.*mode.*all/i);
   assert.match(wait.parameters.properties.final.description, /last report/i);
-  const catalog = tools.find(t => t.name === "subagent_catalog");
-  assert.match(catalog.description, /tool_search/);
-  assert.match(catalog.description, /subagent_catalog\(\{activate:/);
 });

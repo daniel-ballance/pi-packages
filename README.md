@@ -36,7 +36,7 @@ The owner's nonsecret preferences live in [`global/`](global/README.md). Those f
 
 - [`claude-subscription`](packages/claude-subscription/README.md) provides Claude models through the Claude Agent SDK and Claude Code login. Read its billing note before use.
 - [`antigravity-provider`](packages/antigravity-provider/README.md) provides Antigravity CLI models over ACP.
-- [`subagents`](packages/subagents/README.md) owns persistent RPC children, bounded nesting, peer messaging, wake loops, workflows, and recovery. T3 supplies its own delegation and loads neither the native Manager nor its skills.
+- [`subagents`](packages/subagents/README.md) owns persistent RPC children with policy-gated composition, optional git worktrees, live usage tracking, and crash recovery. T3 supplies its own delegation and loads neither the native Manager nor its skill.
 - [`todo`](packages/todo/README.md) tracks steps per session branch in terminal Pi and under T3 Code.
 - [`ask-user`](packages/ask-user/README.md) asks the human structured choice or free-text questions through Pi's UI with explicit fallback defaults.
 - [`computer-use`](packages/computer-use/README.md) uses the installed macOS Computer Use Companion locally, or over SSH with `PI_COMPUTER_USE_SSH`. No MCP entry or bridge is required. Local mode stays inactive when the required applications are absent.

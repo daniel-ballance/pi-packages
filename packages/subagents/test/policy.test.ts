@@ -3,17 +3,13 @@ import { mkdirSync, realpathSync, writeFileSync, rmSync, symlinkSync } from "nod
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { builtInPolicy, DEFAULT_POLICY, loadedExtensions, SubagentPolicy, parsePolicy, type PolicyEnvironment } from "../extensions/subagents/src/policy.js";
-import { authorizeWorkflow, parseWorkflow } from "../extensions/subagents/src/workflow-definition.js";
 import { tempRoot } from "./support/temp-root.js";
 
-test("built-in policy is a multi-provider menu with delegation, nesting and loops on, for use with no setup", () => {
+test("built-in policy is a multi-provider menu for use with no setup", () => {
   const policy = parsePolicy(DEFAULT_POLICY);
   const ids = policy.models.map(model => model.id);
   for (const id of ["openai-codex/gpt-6-luna:medium", "openai-codex/gpt-6.2-sol:xhigh", "openai-codex/gpt-6.2-sol:max", "xai/grok-4.7:high", "anthropic/claude-opus-5-5:high"]) assert.ok(ids.includes(id), id);
-  for (const tool of ["read", "bash", "edit", "write", "todo", "subagent_spawn", "subagent_catalog"]) assert.ok(policy.tools.includes(tool), tool);
-  assert.equal(policy.maxDepth, 2);
-  assert.equal(policy.loops?.enabled, true);
-  assert.equal(policy.peerMessageLimit, 0);
+  for (const tool of ["read", "bash", "edit", "write", "todo"]) assert.ok(policy.tools.includes(tool), tool);
   assert.deepEqual(policy.maxChildren, { kind: "capped", max: 6 });
   assert.match(JSON.stringify(DEFAULT_POLICY), /"maxChildren":6/);
   assert.deepEqual(policy.workingDirectories, ["."]);
@@ -44,7 +40,7 @@ test("built-in policy offers Claude and Antigravity children exactly when loaded
   });
   assert.deepEqual(outside, []);
   assert.equal(builtInPolicy(new Map()), DEFAULT_POLICY);
-  assert.equal(builtInPolicy(new Map([["web-search", ["/x/web-search/index.ts"]]])), DEFAULT_POLICY);
+  assert.equal(builtInPolicy(new Map([["self-reload", ["/x/self-reload/index.ts"]]])), DEFAULT_POLICY);
   assert.equal(builtInPolicy(new Map([["claude-subscription", ["/x/claude-subscription/index.ts", "/y/claude-subscription/index.ts"]]])), DEFAULT_POLICY);
   assert.equal(builtInPolicy(new Map([["antigravity-provider", ["/x/antigravity-provider/index.ts", "/y/antigravity-provider/index.ts"]]])), DEFAULT_POLICY);
 });
@@ -59,7 +55,6 @@ test("with no policy file, unreachable built-in models are dropped without diagn
   } finally { f.cleanup(); }
 });
 
-// Multi-option validation must not depend on the size of the shipped fallback.
 const TEST_MODELS = [
   { id: "openai-codex/gpt-6-luna:medium", description: "User-supplied guidance." },
   { id: "openai-codex/gpt-6-luna:max" },
@@ -83,8 +78,8 @@ test("a tool from a loaded extension is selectable with its advertised resource 
   try {
     const todo = join(f.root, "todo.ts");
     writeFileSync(todo, "export default () => {}");
-    f.environment.tools = () => ["read", "todo", "codemode"];
-    f.environment.toolSources = () => ({ read: "builtin:read", todo, codemode: "builtin:codemode" });
+    f.environment.tools = () => ["read", "todo"];
+    f.environment.toolSources = () => ({ read: "builtin:read", todo });
     const loaded = loadedExtensions([{ sourceInfo: { path: todo } }]);
     f.environment.builtIn = builtInPolicy(loaded);
     f.environment.loadedExtensions = () => loaded;
@@ -93,45 +88,23 @@ test("a tool from a loaded extension is selectable with its advertised resource 
     assert.ok(builtIn.catalog().tools.includes("todo"));
     assert.equal(builtIn.catalog().toolExtensions.todo, todo);
     assert.throws(() => builtIn.compile(f.cwd, select), /requires selecting/);
-    assert.deepEqual(builtIn.compile(f.cwd, { ...select, extensions: [todo] }).childPolicy!.toolSources, { todo });
+    assert.deepEqual(builtIn.compile(f.cwd, { ...select, extensions: [todo] }).toolSources, { todo });
     // Do not add an extension grant to a user's policy.
-    f.put(f.global, { version: 1, models: TEST_MODELS, tools: ["read", "todo", "codemode"] });
+    f.put(f.global, { version: 1, models: TEST_MODELS, tools: ["read", "todo"] });
     const user = new SubagentPolicy(f.environment);
     assert.deepEqual(user.catalog().tools, ["read"]);
     assert.ok(user.diagnostics.some(d => d.includes("todo") && d.includes(todo)));
-    f.put(f.global, { ...user.config, maxChildren: 1, extensions: ["builtin:codemode"] });
-    const managed = new SubagentPolicy(f.environment);
-    assert.equal(managed.catalog().toolExtensions.codemode, "builtin:codemode");
-    assert.equal(managed.compile(f.cwd, { ...select, tools: ["codemode"], extensions: ["builtin:codemode"] }).childPolicy!.toolSources.codemode, f.environment.guardPath);
   } finally { f.cleanup(); }
 });
 
 test("an explicit null is not an omitted policy field", () => {
   const f = fixture();
   try {
-    for (const field of ["workingDirectories", "extensions", "skills", "themes", "promptTemplates", "tools", "alwaysExtensions", "alwaysTools", "maxDepth"]) {
+    for (const field of ["workingDirectories", "extensions", "skills", "themes", "promptTemplates", "tools", "alwaysExtensions", "alwaysTools"]) {
       f.put(f.project, { version: 1, models: TEST_MODELS, [field]: null });
       const p = new SubagentPolicy(f.environment);
       assert.equal(p.catalog().spawnEnabled, false, field);
       assert.ok(p.diagnostics.some(d => d.includes(field)), field);
-    }
-  } finally { f.cleanup(); }
-});
-
-test("workflow authorization refuses delegation and forced parent messaging before dispatch", () => {
-  const f = fixture();
-  try {
-    for (const forbidden of ["subagent_list", "parent_send"]) {
-      f.put(f.global, { ...DEFAULT_POLICY, tools: [forbidden], alwaysTools: forbidden === "parent_send" ? [forbidden] : [] });
-      const policy = new SubagentPolicy(f.environment);
-      const worker = { model: TEST_MODELS[0].id, tools: forbidden === "parent_send" ? [] : [forbidden] };
-      for (const validator of [false, true]) {
-        const task = { id: "w", kind: "task", instructions: "review", worker };
-        const check = { id: "check", kind: "check", input: "w", validator: { kind: "agent", instructions: "check", worker } };
-        const def = parseWorkflow({ version: 1, name: "invalid", cwd: f.cwd, limits: { concurrency: 1, maxAttempts: 2, timeoutSeconds: 2 },
-          steps: validator ? [{ ...task, worker: { ...worker, tools: [] } }, check] : [task] });
-        assert.throws(() => authorizeWorkflow(def, policy), new RegExp(forbidden));
-      }
     }
   } finally { f.cleanup(); }
 });
@@ -160,26 +133,6 @@ test("catalog retains runtime metadata and user guidance for all permitted think
     assert.deepEqual(policy.catalog().models, TEST_MODELS.map(entry => ({ description: undefined, ...entry, ...metadata })));
     assert.equal(policy.compile(f.cwd, { model: TEST_MODELS[1].id, tools: [] }).model, TEST_MODELS[1].id);
     assert.throws(() => policy.compile(f.cwd, { model: "openai-codex/gpt-6-luna:high", tools: [] }), /not currently allowed/);
-  } finally { f.cleanup(); }
-});
-
-test("deterministic workflow commands require explicit bash permission and an allowed directory", () => {
-  const f = fixture();
-  try {
-    f.put(f.global, { version: 1, models: DEFAULT_POLICY.models, tools: ["read"] });
-    const readonly = new SubagentPolicy(f.environment);
-    assert.equal(readonly.directory(f.cwd), f.cwd);
-    assert.throws(() => readonly.commandDirectory(f.cwd), /require bash/);
-    f.put(f.global, { version: 1, models: DEFAULT_POLICY.models, tools: ["bash"] });
-    const allowed = new SubagentPolicy(f.environment);
-    assert.equal(allowed.commandDirectory(f.cwd), f.cwd);
-    assert.throws(() => allowed.commandDirectory(f.root), (error: Error) => {
-      assert.equal(error.message.includes(`cwd ${f.root} `), true, error.message);
-      assert.equal(error.message.includes(realpathSync(f.cwd)), true, error.message);
-      return true;
-    });
-    writeFileSync(f.global, "broken");
-    assert.throws(() => new SubagentPolicy(f.environment).commandDirectory(f.cwd), /require bash/);
   } finally { f.cleanup(); }
 });
 
@@ -219,7 +172,7 @@ test("malformed selected policy fails closed, never falls through to broader def
 test("catalog removes unavailable entries, recursive tools and missing resources; diagnostics remain user-facing", () => {
   const f = fixture();
   try {
-    f.put(f.global, { ...DEFAULT_POLICY, maxDepth: undefined, loops: undefined, models: [...TEST_MODELS, { id: "anthropic/missing:medium" }, { id: "openai-codex/gpt-6-luna:xhigh" }], tools: ["read", "absent", "subagent_spawn"], extensions: ["missing.ts"] });
+    f.put(f.global, { ...DEFAULT_POLICY, models: [...TEST_MODELS, { id: "anthropic/missing:medium" }, { id: "openai-codex/gpt-6-luna:xhigh" }], tools: ["read", "absent", "subagent_spawn"], extensions: ["missing.ts"] });
     const p = new SubagentPolicy(f.environment);
     const catalog = p.catalog();
     assert.equal(catalog.models.length, 2);

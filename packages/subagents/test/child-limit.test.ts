@@ -6,8 +6,6 @@ import { fileURLToPath } from "node:url";
 import { allows, capacityOf, limitLabel, OMITTED_CHILD_LIMIT, parseChildLimit, reportedLimit } from "../extensions/subagents/src/child-limit.js";
 import { SubagentManager } from "../extensions/subagents/src/manager.js";
 import { SubagentPolicy } from "../extensions/subagents/src/policy.js";
-import { authorizeWorkflow, parseWorkflow } from "../extensions/subagents/src/workflow-definition.js";
-import { managerWorkflowHost } from "../extensions/subagents/src/workflow-host.js";
 import { tempRoot } from "./support/temp-root.js";
 
 const INVALID = /maxChildren must be a positive integer, 0 to disable spawning, or -1 for no limit/;
@@ -60,14 +58,14 @@ test("admission and the reported limit follow the kind, never the wire numbers",
   assert.equal(reportedLimit(one), 1);
   assert.equal(reportedLimit(sixtyFive), 65);
   assert.equal(reportedLimit(open), "unlimited");
-  assert.deepEqual(capacityOf(off, 2, 3), { limit: 0, live: 2, reserved: 3, available: 0 });
-  assert.deepEqual(capacityOf(parseChildLimit(4), 1, 1), { limit: 4, live: 1, reserved: 1, available: 2 });
-  assert.deepEqual(capacityOf(parseChildLimit(4), 3, 2), { limit: 4, live: 3, reserved: 2, available: 0 });
-  assert.deepEqual(capacityOf(open, 70, 4), { limit: "unlimited", live: 70, reserved: 4, available: Number.MAX_SAFE_INTEGER });
+  assert.deepEqual(capacityOf(off, 2), { limit: 0, live: 2, available: 0 });
+  assert.deepEqual(capacityOf(parseChildLimit(4), 1), { limit: 4, live: 1, available: 3 });
+  assert.deepEqual(capacityOf(parseChildLimit(4), 5), { limit: 4, live: 5, available: 0 });
+  assert.deepEqual(capacityOf(open, 70), { limit: "unlimited", live: 70, available: Number.MAX_SAFE_INTEGER });
 });
 
 test("unlimited capacity stays finite and never reports -1 through JSON", () => {
-  const round = JSON.parse(JSON.stringify(capacityOf(parseChildLimit(-1), 70, 4)));
+  const round = JSON.parse(JSON.stringify(capacityOf(parseChildLimit(-1), 70)));
   assert.equal(round.limit, "unlimited");
   assert.equal(Number.isFinite(round.available), true);
   assert.equal(round.available, Number.MAX_SAFE_INTEGER);
@@ -76,11 +74,10 @@ test("unlimited capacity stays finite and never reports -1 through JSON", () => 
 
 test("available is 0 exactly when one more child is refused", () => {
   const limits = [parseChildLimit(0), parseChildLimit(1), parseChildLimit(4), parseChildLimit(Number.MAX_SAFE_INTEGER), parseChildLimit(-1)];
-  const occupancies = [[0, 0], [1, 0], [0, 1], [3, 1], [4, 0], [2, 2], [100, 0]];
-  for (const limit of limits) for (const [live, reserved] of occupancies) {
-    const capacity = capacityOf(limit, live, reserved);
-    const refused = !allows(limit, live + reserved + 1);
-    assert.equal(capacity.available === 0, refused, JSON.stringify({ limit, live, reserved, capacity }));
+  for (const limit of limits) for (const live of [0, 1, 3, 4, 100]) {
+    const capacity = capacityOf(limit, live);
+    const refused = !allows(limit, live + 1);
+    assert.equal(capacity.available === 0, refused, JSON.stringify({ limit, live, capacity }));
     assert.equal(Number.isFinite(capacity.available), true);
     assert.notEqual(capacity.limit, -1);
     assert.equal(capacity.limit, reportedLimit(limit));
@@ -152,9 +149,9 @@ test("maxChildren 0 and an empty model list both fail resume through compile", {
   try {
     let policy = fixturePolicy.policy();
     assert.equal(policy.catalog().spawnEnabled, true);
-    const manager = new SubagentManager(join(fixturePolicy.root, "manager"), undefined, undefined, parseChildLimit(1), (config, depth) => {
+    const manager = new SubagentManager(join(fixturePolicy.root, "manager"), undefined, undefined, parseChildLimit(1), config => {
       if (!config.selection) return config;
-      return policy.compile(config.cwd, config.selection, depth);
+      return policy.compile(config.cwd, config.selection);
     });
     running = manager;
     const spawn = (name: string) => manager.spawn({
@@ -190,126 +187,38 @@ test("maxChildren 0 and an empty model list both fail resume through compile", {
   }
 });
 
-test("workflow concurrency 64 authorizes under no limit, fails under a cap of 3, and off fails compile first", async () => {
-  const fixturePolicy = await policyDir({ maxChildren: -1 });
-  try {
-    const def = parseWorkflow({
-      version: 1, name: "cap", cwd: fixturePolicy.root,
-      limits: { concurrency: 64, maxAttempts: 1, timeoutSeconds: 30 },
-      steps: [{ id: "work", kind: "task", worker: { model: "test/model:high", tools: ["read"] }, instructions: "go" }],
-    });
-    authorizeWorkflow(def, fixturePolicy.policy());
-    await writeFile(join(fixturePolicy.root, "agent", "subagents.json"), JSON.stringify({
-      version: 1, models: [{ id: "test/model:high" }], tools: ["read", "bash"], workingDirectories: ["."], maxChildren: 3,
-    }));
-    assert.throws(() => authorizeWorkflow(def, fixturePolicy.policy()), /Workflow concurrency exceeds policy maxChildren/);
-    await writeFile(join(fixturePolicy.root, "agent", "subagents.json"), JSON.stringify({
-      version: 1, models: [{ id: "test/model:high" }], tools: ["read", "bash"], workingDirectories: ["."], maxChildren: 0,
-    }));
-    assert.throws(() => authorizeWorkflow(def, fixturePolicy.policy()), /No spawnable configuration/);
-  } finally {
-    await fixturePolicy.cleanup();
-  }
-});
-
-test("an unlimited manager admits a reservation the old cap would refuse, and its capacity stays finite in JSON", { timeout: 20000 }, async () => {
+test("an unlimited manager reports finite capacity in JSON", { timeout: 20000 }, async () => {
   const dir = tempRoot("child-limit-open-");
   const manager = new SubagentManager(dir, undefined, undefined, parseChildLimit(-1));
   try {
-    const booked = manager.reserveSlots(100);
-    assert.ok(booked);
+    const child = await manager.spawn({
+      name: "unlimited", task: "remember", cwd: dir, executable: process.execPath, executableArgs: [fixture],
+    });
     const round = JSON.parse(JSON.stringify(manager.capacity()));
     assert.equal(round.limit, "unlimited");
+    assert.equal(round.live, 1);
     assert.equal(Number.isFinite(round.available), true);
     assert.equal(round.available > 0, true);
-    assert.equal(round.reserved, 100);
     assert.equal(JSON.stringify(round).includes("-1"), false);
-    manager.releaseSlots(booked);
-    const released = manager.capacity();
-    assert.equal(released.reserved, 0);
-    assert.equal(Number.isFinite(released.available), true);
-    assert.equal(released.available > 0, true);
-    manager.releaseSlots(booked);
-    const repeated = manager.capacity();
-    assert.equal(repeated.reserved, 0);
-    assert.equal(Number.isFinite(repeated.available), true);
-    assert.equal(repeated.available > 0, true);
-    const held = manager.reserveSlots(2);
-    assert.ok(held);
-    const child = await manager.spawn({
-      name: "reserved", task: "remember", cwd: dir, executable: process.execPath, executableArgs: [fixture],
-    }, held);
-    const claimed = manager.capacity();
-    assert.equal(claimed.live, 1);
-    assert.equal(claimed.reserved, 1);
-    manager.releaseSlots(held);
-    assert.equal(manager.capacity().reserved, 0);
-    assert.equal(manager.capacity().live, 1);
     await manager.close(child.id);
     assert.equal(manager.capacity().live, 0);
-    assert.equal(manager.capacity().reserved, 0);
   } finally {
     await manager.shutdown();
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test("a start at the live cap says the limit is tree-wide and does not address a parent", { timeout: 20000 }, async () => {
+test("a start at the live cap fails cleanly without creating a record", { timeout: 20000 }, async () => {
   const dir = tempRoot("child-limit-tree-");
   const manager = new SubagentManager(dir, undefined, undefined, parseChildLimit(1));
   try {
     await manager.spawn({ name: "holder", task: "remember", cwd: dir, executable: process.execPath, executableArgs: [fixture] });
     await assert.rejects(manager.spawn({
       name: "extra", task: "remember", cwd: dir, executable: process.execPath, executableArgs: [fixture],
-    }), (thrown: unknown) => {
-      const message = thrown instanceof Error ? thrown.message : "";
-      assert.equal(message, "Live-child limit (1) reached across the whole tree (1 live); close an idle child first.");
-      assert.doesNotMatch(message, /message your parent/);
-      return true;
-    });
+    }), /Live-child limit \(1\) reached \(1 live\); close an idle child first\./);
     assert.equal(manager.list(true).some(record => record.name === "extra"), false);
   } finally {
     await manager.shutdown();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("a full cap refuses one more child without throwing, and off refuses even an empty tree", async () => {
-  const dir = tempRoot("child-limit-full-");
-  try {
-    const capped = new SubagentManager(dir, undefined, undefined, parseChildLimit(1));
-    assert.equal(capped.capacity().available, 1);
-    assert.ok(capped.reserveSlots(1));
-    assert.equal(capped.capacity().available, 0);
-    assert.equal(capped.reserveSlots(1), undefined);
-    const off = new SubagentManager(join(dir, "off"), undefined, undefined, parseChildLimit(0));
-    assert.equal(off.capacity().available, 0);
-    assert.equal(off.capacity().limit, 0);
-    assert.throws(() => off.reserveSlots(1), /Spawning is disabled by policy/);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("a reservation that can never fit throws instead of polling", { timeout: 1000 }, async () => {
-  const dir = tempRoot("child-limit-slots-");
-  try {
-    const manager = new SubagentManager(dir, undefined, undefined, parseChildLimit(1));
-    assert.throws(() => manager.reserveSlots(2), (thrown: unknown) => {
-      const message = thrown instanceof Error ? thrown.message : "";
-      assert.match(message, /Live-child limit \(1\) cannot fit 2 children/);
-      assert.doesNotMatch(message, /Live-child limit \(\d+\) reached;/);
-      return true;
-    });
-    assert.equal(manager.capacity().reserved, 0);
-    const host = managerWorkflowHost(manager, () => { throw new Error("policy should not be read"); });
-    const jobs = [0, 1].map(step => ({
-      step: String(step), workflow: "w", cwd: dir, worker: { model: "test/model:high", tools: [] as string[] },
-      instructions: "go", candidate: dir, inputs: {}, onChild() {}, onActivity() {},
-    }));
-    await assert.rejects(host.agents(jobs, [], new AbortController().signal), /cannot fit 2 children/);
-    assert.equal(manager.capacity().reserved, 0);
-  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

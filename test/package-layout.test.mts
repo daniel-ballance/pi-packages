@@ -35,7 +35,7 @@ const packageDirs: Record<string, string> = {
   "t3-agent": "packages/t3-agent",
 };
 const hosts = ["cli", "t3"] as const;
-const nativeSkills = (host: typeof hosts[number]) => host === "cli" ? ["subagents", "workflows"] : [];
+const nativeSkills = (host: typeof hosts[number]) => host === "cli" ? ["subagents"] : [];
 
 async function load(packages: string[], base: string, options: { host?: typeof hosts[number]; agentDir?: string; extensions?: string[] } = {}) {
   const temp = tempRoot("pi-package-discovery-");
@@ -58,7 +58,7 @@ async function load(packages: string[], base: string, options: { host?: typeof h
     // loader with resources_discover results; exercise that boundary without opening Pi.
     const native = loader.getExtensions().extensions.find(ext => ext.path.endsWith("/extensions/subagents/index.ts"));
     if (native) {
-      assert.ok(!loader.getSkills().skills.some(s => ["subagents", "workflows"].includes(s.name)), "native skills are not static resources");
+      assert.ok(!loader.getSkills().skills.some(s => s.name === "subagents"), "native skills are not static resources");
       for (const discover of native.handlers.get("resources_discover") ?? []) {
         const result = await discover({ type: "resources_discover", cwd: temp, reason: "startup" }, { mode: "rpc" });
         loader.extendResources({ skillPaths: result.skillPaths?.map(path => ({ path, metadata: { source: native.path, scope: "temporary", origin: "top-level" } })) });
@@ -231,13 +231,6 @@ for (const [name, dir] of Object.entries(packageDirs)) test(`${name} packs and l
     if (name === "subagents") {
       assert.ok(files.includes("skills/subagents/SKILL.md"));
       assert.ok(files.includes("skills/subagents/reference/configuration.md"));
-      assert.ok(files.includes("skills/subagents/reference/builtins.md"));
-      assert.ok(files.includes("skills/workflows/SKILL.md"));
-      const skill = join(packed, "skills/workflows");
-      const body = await readFile(join(skill, "SKILL.md"), "utf8");
-      const link = body.match(/\[the workflow contract\]\(([^)]+)\)/)?.[1];
-      assert.ok(link, "workflow skill links its required contract");
-      assert.match(await readFile(join(skill, link), "utf8"), /limits\.maxAttempts/);
       assert.ok(!files.some(f => f.startsWith("skills/subagents/") && /\.(?:[cm]?[jt]s|py|sh)$/.test(f)), "the setup skill ships guidance, not research scripts");
     }
   } finally { await rm(temp, { recursive: true, force: true }); }

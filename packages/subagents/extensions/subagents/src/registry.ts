@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AgentRecord } from "./manager.js";
-import type { PeerState } from "./peers.js";
 import type { Notice } from "./report-inbox.js";
 
 export function enforcePrivatePath(path: string, mode: number, directory: boolean) {
@@ -39,7 +38,7 @@ function writeJson(path: string, value: unknown, flush = false) {
   renameSync(temp, path);
 }
 
-/** The registry rename commits records, holds, receipts and notices together. A string row names
+/** The registry rename commits records, receipts and notices together. A string row names
  * an immutable archived record. A change to that record goes inline in the same commit as its
  * notice; only AFTER that commit may the archive file be reused for a later snapshot. */
 export class RegistryStore {
@@ -49,7 +48,7 @@ export class RegistryStore {
   private archivePath(id: string) {
     return join(dirname(this.path), `archived-${createHash("sha256").update(id).digest("hex")}.json`);
   }
-  load(): { agents: AgentRecord[]; peers?: PeerState; pendingNotices: Notice[] } | undefined {
+  load(): { agents: AgentRecord[]; pendingNotices: Notice[] } | undefined {
     if (!enforcePrivatePathIfPresent(this.path, 0o600, false)) return;
     const data = JSON.parse(readFileSync(this.path, "utf8"));
     if (![1, 2].includes(data.version) || !Array.isArray(data.agents)) throw new Error("Unsupported subagent registry");
@@ -70,16 +69,16 @@ export class RegistryStore {
           updates: [], cursor: 0, readCursor: 0, uiRequests: [] } satisfies AgentRecord;
       }
     });
-    return { agents, peers: data.peers, pendingNotices: data.pendingNotices ?? [] };
+    return { agents, pendingNotices: data.pendingNotices ?? [] };
   }
-  save(records: Iterable<AgentRecord>, changed: AgentRecord[], canArchive: (r: AgentRecord) => boolean, pendingNotices: Notice[], peers?: PeerState) {
+  save(records: Iterable<AgentRecord>, changed: AgentRecord[], canArchive: (r: AgentRecord) => boolean, pendingNotices: Notice[]) {
     // Keep invalidations even if the write fails. Never overwrite a referenced snapshot in place.
     for (const r of changed) this.dirty.add(r.id);
     ensurePrivateDirectory(dirname(this.path));
     const archived = new Set<string>();
     let wroteArchive = false;
     const agents = Array.from(records, record => {
-      if (record.archiveError) return record.id; // Keep the reference; never replace a repairable archive with its placeholder.
+      if (record.archiveError) return record.id;
       if (this.dirty.has(record.id) || !canArchive(record)) return record;
       if (!this.archived.has(record.id)) {
         writeJson(this.archivePath(record.id), record, true);
@@ -92,7 +91,7 @@ export class RegistryStore {
       const directory = openSync(dirname(this.path), "r");
       try { fsyncSync(directory); } finally { closeSync(directory); }
     }
-    writeJson(this.path, { version: 2, agents, pendingNotices, peers });
+    writeJson(this.path, { version: 2, agents, pendingNotices });
     this.archived = archived;
     this.dirty.clear();
   }

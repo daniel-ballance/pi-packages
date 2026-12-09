@@ -1,6 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Duplex } from "node:stream";
-import { servePeer, type ManagementRequest } from "./peer-transport.js";
 
 /** A negative RPC acknowledgement proves the command was not accepted. */
 export class RpcRejectedError extends Error {}
@@ -37,16 +35,9 @@ export class RpcChild {
     executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv;
     event: (packet: Packet) => void; stderr: (text: string) => void;
     exit: (error?: Error) => void;
-    peerRequest?: (packet: Packet) => Promise<unknown>;
-    manageRequest?: (request: ManagementRequest, signal: AbortSignal) => Promise<unknown>;
-    parentMessage?: (message: string) => Promise<unknown>;
   }) {
-    const env = { ...options.env };
-    delete env.PI_SUBAGENT_PEER_FD;
-    const privatePipe = !!(options.peerRequest || options.manageRequest || options.parentMessage);
-    if (privatePipe) env.PI_SUBAGENT_PEER_FD = "3";
     this.child = spawn(options.executable, options.args, {
-      cwd: options.cwd, env, stdio: privatePipe ? ["pipe", "pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe"],
+      cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
     }) as ChildProcessWithoutNullStreams;
     const fail = (error: Error) => {
@@ -83,13 +74,6 @@ export class RpcChild {
         resolve();
       });
     });
-    if (privatePipe) {
-      const peer = this.child.stdio[3] as Duplex | null;
-      try {
-        if (!peer) throw new Error("Failed to attach managed peer pipe");
-        servePeer(peer, options.peerRequest, options.manageRequest, options.parentMessage);
-      } catch (error) { fail(error as Error); }
-    }
   }
   private rejectAll(error: Error) {
     for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(error); }
@@ -128,7 +112,7 @@ export class RpcChild {
       if (strict) return error as Error;
     }
   }
-  /** Human kill is immediate, bounded and only confirmed after observed process close. */
+  /** Immediate, bounded SIGKILL confirmed only after observed process close. */
   kill(timeoutMs = 2000): Promise<void> {
     if (this.ended) return Promise.resolve();
     if (this.killing) return this.killing;
@@ -141,7 +125,7 @@ export class RpcChild {
     });
     this.killing = bounded.finally(() => {
       clearTimeout(timer);
-      this.killing = undefined; // A failed/unconfirmed kill can be retried.
+      this.killing = undefined;
     });
     return this.killing;
   }

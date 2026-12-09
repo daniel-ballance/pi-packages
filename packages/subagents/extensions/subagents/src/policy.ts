@@ -3,15 +3,11 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SpawnOptions } from "./manager.js";
 import { allows, parseChildLimit, reportedLimit, type ChildLimit } from "./child-limit.js";
-import { BUILTINS, parseChildSettings, parseMcpPolicy, type Builtin, type ChildSettings, type McpPolicy } from "./child-policy.js";
-import { parseLoopPolicy, type LoopPolicy } from "./loop.js";
-import { isProxiedTool } from "./nesting.js";
 
 export interface Composition {
   model: string; tools: string[];
   extensions?: string[]; skills?: string[]; promptTemplates?: string[]; themes?: string[];
   systemPrompt?: string; appendSystemPrompt?: string; contextFiles?: boolean;
-  mcpServers?: string[];
 }
 export interface PolicyConfig {
   version: 1;
@@ -22,26 +18,16 @@ export interface PolicyConfig {
   alwaysExtensions: string[]; alwaysTools: string[];
   systemPrompt: boolean; appendSystemPrompt: boolean; contextFiles: boolean;
   maxChildren: ChildLimit; workingDirectories: string[];
-  peerMessageLimit: number;
-  /** parent_send messages a Child may send its parent per assignment; 0 disables. */
-  parentMessageLimit: number;
   providerExtensions?: Record<string, string>;
-  childSettings?: ChildSettings;
-  mcp?: McpPolicy;
-  /** Parent wake loops; absent means disabled. */
-  loops?: LoopPolicy;
-  /** How deep the Child tree may grow; absent means 1, Children that cannot delegate. */
-  maxDepth?: number;
 }
 export type PolicyFile = Omit<PolicyConfig, "maxChildren"> & { maxChildren: number };
 export interface LocalModel {
   provider: string; id: string; input: readonly string[]; contextWindow: number; maxTokens: number;
   cost: unknown; thinkingLevels: readonly string[]; api?: string; type?: string;
 }
-// The built-in policy, used only when no subagents.json exists. It is a menu across the
-// common providers so that multi-model workflows and cross-family review
-// work with no setup; entries the user cannot reach are dropped silently. Unlike a user's
-// file, where every optional field is off until set, it turns on nesting and loops.
+
+// Built-in fallback menu used only when no subagents.json exists. Entries the
+// user cannot reach are dropped silently so multi-model delegation works with no setup.
 const MENU: { id: string; description: string }[] = [
   { id: "openai-codex/gpt-6-luna:medium", description: "Fast and cheap: lookups, triage, routine edits." },
   { id: "openai-codex/gpt-6-luna:high", description: "Fast, more thorough." },
@@ -57,16 +43,13 @@ const MENU: { id: string; description: string }[] = [
 export const DEFAULT_POLICY: PolicyFile = {
   version: 1,
   models: MENU,
-  tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "todo",
-    "parent_send",
-    "subagent_catalog", "subagent_spawn", "subagent_wait", "subagent_read", "subagent_close", "subagent_list", "subagent_send"],
+  tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "todo"],
   extensions: [], skills: [], promptTemplates: [], themes: [],
   alwaysExtensions: [], alwaysTools: [],
   systemPrompt: true, appendSystemPrompt: true, contextFiles: true,
-  maxChildren: 6, workingDirectories: ["."], peerMessageLimit: 0, parentMessageLimit: 20,
-  maxDepth: 2,
-  loops: { enabled: true, minIntervalMs: 60_000, maxIterations: 50, maxDurationMs: 8 * 60 * 60_000 },
+  maxChildren: 6, workingDirectories: ["."],
 };
+
 export type LoadedExtensions = ReadonlyMap<string, readonly string[]>;
 const LOADED = "loaded:";
 function extensionName(file: string): string {
@@ -121,8 +104,11 @@ export function builtInPolicy(loaded: LoadedExtensions = new Map()): PolicyFile 
     ...(Object.keys(providerExtensions).length ? { providerExtensions } : {}),
   };
 }
+
 const RESOURCES = ["extensions", "skills", "promptTemplates", "themes"] as const;
-const KNOWN = new Set([...Object.keys(DEFAULT_POLICY), "providerExtensions", "childSettings", "mcp", "loops", "maxDepth"]);
+const KNOWN = new Set([...Object.keys(DEFAULT_POLICY), "providerExtensions"]);
+const BUILTIN_TOOLS = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"]);
+
 export function splitModel(value: string) {
   const slash = value.indexOf("/");
   const colon = value.lastIndexOf(":");
@@ -140,6 +126,7 @@ function references(key: string, values: string[], extension: boolean): string[]
   }
   return values;
 }
+
 export function parsePolicy(value: unknown): PolicyConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Policy must be an object");
   const v = value as Record<string, unknown>;
@@ -158,41 +145,31 @@ export function parsePolicy(value: unknown): PolicyConfig {
     flags[flag] = v[flag] === true;
   }
   const maxChildren = parseChildLimit(v.maxChildren);
-  const peerMessageLimit = v.peerMessageLimit === undefined ? 0 : v.peerMessageLimit;
-  if (typeof peerMessageLimit !== "number" || !Number.isInteger(peerMessageLimit) || peerMessageLimit < 0 || peerMessageLimit > 1000) throw new Error("peerMessageLimit must be an integer from 0 to 1000");
-  const parentMessageLimit = v.parentMessageLimit === undefined ? 0 : v.parentMessageLimit;
-  if (typeof parentMessageLimit !== "number" || !Number.isInteger(parentMessageLimit) || parentMessageLimit < 0 || parentMessageLimit > 1000) throw new Error("parentMessageLimit must be an integer from 0 to 1000");
   const list = (key: string, fallback: string[] = []) => strings(v[key] === undefined ? fallback : v[key], key);
   const extensions = references("extensions", list("extensions"), true);
-  for (const extension of extensions) if (extension.startsWith("builtin:") && !BUILTINS.includes(extension as Builtin)) throw new Error(`Forbidden or unknown built-in extension: ${extension}`);
   const tools = list("tools");
   const alwaysExtensions = list("alwaysExtensions");
   for (const extension of alwaysExtensions) if (!extensions.includes(extension)) throw new Error(`alwaysExtensions entry must also be listed in extensions: ${extension}`);
   const alwaysTools = list("alwaysTools");
   for (const tool of alwaysTools) if (!tools.includes(tool)) throw new Error(`alwaysTools entry must also be listed in tools: ${tool}`);
-  // Delegation is chosen per Child; a leaf at maxDepth must never receive it.
-  for (const tool of alwaysTools) if (isProxiedTool(tool)) throw new Error(`alwaysTools cannot include delegation tools: ${tool}`);
-  const maxDepth = v.maxDepth === undefined ? 1 : v.maxDepth;
-  if (typeof maxDepth !== "number" || !Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 4) throw new Error("maxDepth must be an integer from 1 to 4");
   let providerExtensions: Record<string, string> = {};
   if (v.providerExtensions !== undefined) {
     if (!v.providerExtensions || typeof v.providerExtensions !== "object" || Array.isArray(v.providerExtensions)) throw new Error("providerExtensions must map provider IDs to resource files");
-    for (const [provider, file] of Object.entries(v.providerExtensions)) if (!provider.trim() || typeof file !== "string" || !file.trim() || file.startsWith("builtin:")) throw new Error("providerExtensions requires explicit extension files");
+    for (const [provider, file] of Object.entries(v.providerExtensions)) if (!provider.trim() || typeof file !== "string" || !file.trim()) throw new Error("providerExtensions requires explicit extension files");
     providerExtensions = v.providerExtensions as Record<string, string>;
     references("providerExtensions", Object.values(providerExtensions), true);
   }
   return {
     version: 1, models, tools, alwaysTools,
     extensions, alwaysExtensions, skills: references("skills", list("skills"), false),
-    providerExtensions, childSettings: parseChildSettings(v.childSettings), mcp: parseMcpPolicy(v.mcp),
-    ...(v.loops === undefined ? {} : { loops: parseLoopPolicy(v.loops) }),
-    ...(v.maxDepth === undefined ? {} : { maxDepth }),
+    providerExtensions,
     promptTemplates: references("promptTemplates", list("promptTemplates"), false),
     themes: references("themes", list("themes"), false),
     systemPrompt: flags.systemPrompt, appendSystemPrompt: flags.appendSystemPrompt, contextFiles: flags.contextFiles,
-    maxChildren, workingDirectories: references("workingDirectories", list("workingDirectories", ["."]), false), peerMessageLimit, parentMessageLimit,
+    maxChildren, workingDirectories: references("workingDirectories", list("workingDirectories", ["."]), false),
   };
 }
+
 export interface PolicyEnvironment {
   cwd: string; agentDir: string; projectTrusted: boolean; guardPath: string;
   models: () => LocalModel[]; tools: () => string[];
@@ -202,9 +179,6 @@ export interface PolicyEnvironment {
   /** Providers an extension registered in this session. Children start with --no-extensions, so they lack them. */
   extensionProviders?: () => readonly string[];
   loadedExtensions?: () => LoadedExtensions;
-}
-function missingSpawnTools(tools: string[]) {
-  return tools.includes("subagent_spawn") ? ["subagent_wait", "subagent_read"].filter(tool => !tools.includes(tool)) : [];
 }
 
 export class SubagentPolicy {
@@ -230,31 +204,24 @@ export class SubagentPolicy {
     if (value.startsWith(LOADED)) return resolveLoaded(this.environment.loadedExtensions?.() ?? new Map(), value.slice(LOADED.length));
     return realpathSync(resolve(base, value.startsWith("~/") ? resolve(homedir(), value.slice(2)) : value));
   }
-  /** Source the child guard must see, plus the explicit resource (if any) that supplies it. */
+  /** Source the child guard must see, plus the explicit extension file (if any) that supplies it. */
   private toolGrant(tool: string, parentSources: Record<string, string>, extensions: string[]): { source?: string; extension?: string } {
-    const guard = this.environment.guardPath;
-    if (isProxiedTool(tool) || tool === "peer_send" || tool === "parent_send") return { source: guard };
-    const managed = tool === "codemode" ? "builtin:codemode" : tool === "tool_search" ? "builtin:tool-search" : undefined;
-    if (managed && extensions.includes(managed)) return { source: guard, extension: managed };
     const source = parentSources[tool];
     if (!source) return {};
     if (source.startsWith("builtin:")) {
-      if (source === `builtin:${tool}` && ["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"].includes(tool)) return { source };
-      throw new Error(`Tool ${tool} requires its managed built-in selection`);
+      if (source === `builtin:${tool}` && BUILTIN_TOOLS.has(tool)) return { source };
+      throw new Error(`Tool ${tool} is an unsupported built-in extension tool`);
     }
     const file = this.path(source);
     if (!extensions.includes(file)) throw new Error(`Tool ${tool} requires selecting provider extension ${file}`);
     return { source: file, extension: file };
   }
-  get peersEnabled(): boolean {
-    return !!this.config && this.config.peerMessageLimit > 0 && this.config.tools.includes("peer_send");
-  }
-  catalog(childDepth = 1) {
+  catalog() {
     this.diagnostics = this.ignoredProject ? [this.ignoredProject] : [];
     const toolExtensions: Record<string, string> = Object.create(null);
     if (!this.config) {
       this.diagnostics.push(`${this.source}: ${this.error}`);
-      return { source: this.source, spawnEnabled: false, features: { workflows: false, loops: false, peers: false }, error: "Invalid subagent policy. User can inspect /subagents diagnostics; fix and /reload.", models: [], tools: [] as string[], toolExtensions, extensions: [] as string[], skills: [] as string[], promptTemplates: [] as string[], themes: [] as string[], alwaysExtensions: [] as string[], alwaysTools: [] as string[], workingDirectories: [] as string[], maxChildren: reportedLimit(this.childLimit), peerMessageLimit: 0, parentMessageLimit: 0, systemPrompt: false, appendSystemPrompt: false, contextFiles: false, loops: { enabled: false }, maxDepth: 1 };
+      return { source: this.source, spawnEnabled: false, error: "Invalid subagent policy. User can inspect /subagents diagnostics; fix and /reload.", models: [], tools: [] as string[], toolExtensions, extensions: [] as string[], skills: [] as string[], promptTemplates: [] as string[], themes: [] as string[], alwaysExtensions: [] as string[], alwaysTools: [] as string[], workingDirectories: [] as string[], maxChildren: reportedLimit(this.childLimit), systemPrompt: false, appendSystemPrompt: false, contextFiles: false, omittedEntries: this.diagnostics.length };
     }
     const config = this.config;
     const available = this.environment.models();
@@ -269,24 +236,20 @@ export class SubagentPolicy {
         try {
           const path = this.path(providerFile);
           if (!statSync(path).isFile() || !config.extensions.some(e => {
-            try { return !e.startsWith("builtin:") && this.path(e) === path; } catch { return false; }
+            try { return this.path(e) === path; } catch { return false; }
           })) throw new Error("provider extension is not allowlisted");
         } catch { this.diagnostics.push(`Unavailable provider extension for ${entry.id}`); return []; }
       }
       if (!model || !model.thinkingLevels.includes(requested.thinking)) {
-        // The built-in menu lists models most users cannot reach; only a user's own entries are news.
         if (this.source !== "built-in") this.diagnostics.push(`Unavailable model/authentication/thinking level: ${entry.id}`);
         return [];
       }
-      // Children start with --no-extensions: a provider an extension registered exists in a
-      // Child only if the composition selects that extension.
       const fromExtension = !providerFile && !!this.environment.extensionProviders?.().includes(requested.provider);
       return [{ ...entry, input: model.input, contextWindow: model.contextWindow, maxTokens: model.maxTokens, cost: model.cost,
         ...(fromExtension ? { requiresExtension: "Its provider comes from an extension: select that extension in extensions, or map the provider in providerExtensions." } : {}) }];
     });
     const resources = Object.fromEntries(RESOURCES.map(key => [key, config[key].flatMap(value => {
       try {
-        if (key === "extensions" && BUILTINS.includes(value as Builtin)) return [value];
         const path = this.path(value);
         // Exact files, not packages/globs/directories that can expand permissions.
         if (!statSync(path).isFile()) throw new Error("must be an explicit resource file");
@@ -295,21 +258,9 @@ export class SubagentPolicy {
     })])) as Record<typeof RESOURCES[number], string[]>;
     const parentSources = this.environment.toolSources?.() ?? {};
     const knownTools = new Set(this.environment.tools());
-    if (config.extensions.includes("builtin:codemode")) knownTools.add("codemode");
-    if (config.extensions.includes("builtin:tool-search")) knownTools.add("tool_search");
     const tools = config.tools.filter(tool => {
-      if (tool === "peer_send") {
-        if (config.peerMessageLimit > 0) return true;
-        this.diagnostics.push("peer_send requires a positive peerMessageLimit (ignored)"); return false;
-      }
-      if (tool === "parent_send") {
-        if (config.parentMessageLimit > 0) return true;
-        this.diagnostics.push("parent_send requires a positive parentMessageLimit (ignored)"); return false;
-      }
       if (tool.startsWith("subagent_")) {
-        if (isProxiedTool(tool) && (config.maxDepth ?? 1) > childDepth) return true;
-        if (isProxiedTool(tool) && childDepth > 1) return false;
-        this.diagnostics.push(isProxiedTool(tool) ? `Forbidden recursive tool (ignored; delegation needs maxDepth above 1): ${tool}` : `Forbidden recursive tool (ignored): ${tool}`);
+        this.diagnostics.push(`Forbidden recursive tool (ignored): ${tool}`);
         return false;
       }
       if (!knownTools.has(tool)) { this.diagnostics.push(`Tool not locally known (ignored): ${tool}`); return false; }
@@ -319,16 +270,11 @@ export class SubagentPolicy {
         return true;
       } catch (error) { this.diagnostics.push(`${tool}: ${error}`); return false; }
     });
-    const missing = missingSpawnTools(tools);
-    if (missing.length) {
-      tools.splice(tools.indexOf("subagent_spawn"), 1);
-      this.diagnostics.push(`subagent_spawn needs ${missing.join(", ")} in tools (ignored)`);
-    }
     // Missing always-on entries disable spawning rather than silently composing children without them.
     let alwaysUnavailable = false;
     const alwaysExtensions = config.alwaysExtensions.flatMap(value => {
       try {
-        const resolved = BUILTINS.includes(value as Builtin) ? value : this.path(value);
+        const resolved = this.path(value);
         if (resources.extensions.includes(resolved)) return [resolved];
       } catch {}
       this.diagnostics.push(`alwaysExtensions: ${value}: unavailable; spawning disabled`); alwaysUnavailable = true; return [];
@@ -347,29 +293,15 @@ export class SubagentPolicy {
     const spawnEnabled = allows(this.childLimit, 1) && !!models.length && !!workingDirectories.length && !alwaysUnavailable;
     return {
       source: this.source, spawnEnabled,
-      features: {
-        workflows: childDepth === 1 && spawnEnabled && !alwaysTools.includes("parent_send"),
-        loops: childDepth === 1 && !!config.loops?.enabled && Math.ceil(config.loops.minIntervalMs / 1000) * 1000 < config.loops.maxDurationMs,
-        peers: childDepth === 1 && this.peersEnabled,
-      },
       models, tools, toolExtensions, ...resources, alwaysExtensions, alwaysTools, workingDirectories,
       systemPrompt: config.systemPrompt, appendSystemPrompt: config.appendSystemPrompt,
-      contextFiles: config.contextFiles, maxChildren: reportedLimit(this.childLimit), peerMessageLimit: config.peerMessageLimit,
-      parentMessageLimit: config.parentMessageLimit,
+      contextFiles: config.contextFiles, maxChildren: reportedLimit(this.childLimit),
       omittedEntries: this.diagnostics.length,
-      providerExtensions: config.providerExtensions, childSettings: config.childSettings,
-      mcp: config.mcp,
-      loops: config.loops ?? { enabled: false },
-      maxDepth: config.maxDepth ?? 1,
-      notes: ["Built-ins require explicit extension and tool selections; classifiers and virtual models are denied.",
-        config.childSettings?.cacheWarming === "off" ? "Child cache warming suppressed by decision hook." : "Cache warming inherits GLOBAL Pi settings (may cost money); project off is insufficient.",
-        "Unspecified codemode mode/budget inherit Pi settings; mcp.autoEnableCodemode never grants tools.",
-        "MCP connections require explicit credential inheritance consent; this is not credential isolation."],
+      providerExtensions: config.providerExtensions,
     };
   }
   private extensionListed(file: string) {
     for (const entry of this.config?.extensions ?? []) {
-      if (entry.startsWith("builtin:")) continue;
       try {
         if (entry === file || this.path(entry) === this.path(file)) return true;
       } catch { continue; }
@@ -419,12 +351,7 @@ export class SubagentPolicy {
     })) this.refuseOutside(path, roots);
     return real;
   }
-  commandDirectory(cwd: string) {
-    if (!this.catalog().tools.includes("bash")) throw new Error("Workflow commands require bash in the subagent tool policy");
-    return this.directory(cwd);
-  }
-  /** depth: the new Child's depth, 1 for a Child of the root Parent. */
-  compile(cwd: string, requested: Composition, depth = 1): Omit<SpawnOptions, "name" | "task"> {
+  compile(cwd: string, requested: Composition): Omit<SpawnOptions, "name" | "task"> {
     const catalog = this.catalog();
     if (!catalog.spawnEnabled) throw new Error("No spawnable configuration. Inspect subagent_catalog; user diagnostics: /subagents diagnostics.");
     const providerExtension = this.mappedProviderFile(requested.model, catalog.extensions);
@@ -435,22 +362,15 @@ export class SubagentPolicy {
     if (selection.extensions === undefined) delete selection.extensions;
     const directory = this.checkedDirectory(cwd, catalog.workingDirectories);
     if (!catalog.models.some(m => m.id === selection.model)) throw new Error("Model/thinking selection is not currently allowed and usable; use subagent_catalog.");
-    for (const tool of selection.tools) if (!catalog.tools.includes(tool) || (tool.startsWith("subagent_") && !isProxiedTool(tool))) throw new Error(`Tool not allowed: ${tool}`);
-    const maxDepth = this.config!.maxDepth ?? 1;
-    if (depth > maxDepth) throw new Error(`No Child may run at depth ${depth}: maxDepth is ${maxDepth}.`);
-    if (selection.tools.some(isProxiedTool) && depth >= maxDepth) throw new Error(`A Child at depth ${depth} cannot delegate: maxDepth is ${maxDepth}.`);
-    const missing = missingSpawnTools(selection.tools);
-    if (missing.length) throw new Error(`A child with subagent_spawn must also be granted: ${missing.join(", ")}`);
+    for (const tool of selection.tools) if (!catalog.tools.includes(tool) || tool.startsWith("subagent_")) throw new Error(`Tool not allowed: ${tool}`);
     const relativeToProject = relative(this.path(this.environment.cwd), directory);
     const withinProject = !isAbsolute(relativeToProject) && relativeToProject !== ".." && !relativeToProject.startsWith(`..${sep}`);
     const cliArgs = ["--no-skills", "--no-prompt-templates", "--no-themes", this.environment.projectTrusted && withinProject ? "--approve" : "--no-approve"];
     for (const key of RESOURCES) {
       const flag = { extensions: "-e", skills: "--skill", promptTemplates: "--prompt-template", themes: "--theme" }[key];
       for (const resource of selection[key] ?? []) {
-        const builtin = key === "extensions" && BUILTINS.includes(resource as Builtin);
-        if (!catalog[key].includes(resource) || (!builtin && this.path(resource) !== resource)) throw new Error(`Resource not allowed or changed: ${key}: ${resource}`);
-        // Factories are installed by the guard, not ambient unconfigured built-ins.
-        if (!builtin) cliArgs.push(flag, resource);
+        if (!catalog[key].includes(resource) || this.path(resource) !== resource) throw new Error(`Resource not allowed or changed: ${key}: ${resource}`);
+        cliArgs.push(flag, resource);
       }
     }
     for (const [key, flag] of [["systemPrompt", "--system-prompt"], ["appendSystemPrompt", "--append-system-prompt"]] as const) {
@@ -462,7 +382,6 @@ export class SubagentPolicy {
     const contextFiles = selection.contextFiles ?? catalog.contextFiles;
     if (contextFiles && !catalog.contextFiles) throw new Error("Context-file loading is not permitted");
     if (!contextFiles) cliArgs.push("--no-context-files");
-    const builtins = (selection.extensions ?? []).filter(e => BUILTINS.includes(e as Builtin)) as Builtin[];
     const toolSources: Record<string, string> = {};
     const parentSources = this.environment.toolSources?.() ?? {};
     for (const tool of selection.tools) {
@@ -471,21 +390,13 @@ export class SubagentPolicy {
       if (source) toolSources[tool] = source;
     }
     const providerFile = this.config!.providerExtensions?.[splitModel(selection.model).provider];
-    if (!providerFile && !(selection.extensions ?? []).some(e => !e.startsWith("builtin:")) && this.environment.extensionProviders?.().includes(splitModel(selection.model).provider)) {
+    if (!providerFile && !(selection.extensions ?? []).length && this.environment.extensionProviders?.().includes(splitModel(selection.model).provider)) {
       throw new Error(`${selection.model} comes from a provider an extension registers, and Children start without extensions: select that extension, or ask the user to map the provider in providerExtensions.`);
     }
-    const mcpPolicy = this.config!.mcp ?? { servers: [], inheritCredentials: false };
-    const servers = [...new Set(selection.mcpServers ?? [])].map(name => {
-      const grant = mcpPolicy.servers.find(s => s.name === name);
-      if (!grant) throw new Error(`MCP server not allowed: ${name}`);
-      return grant;
-    });
-    if (servers.length && (!builtins.includes("builtin:mcp") || !mcpPolicy.inheritCredentials)) throw new Error("MCP requires builtin:mcp and explicit mcp.inheritCredentials consent");
-    if (servers.length && !selection.tools.some(t => t === "codemode" || t === "tool_search")) throw new Error("MCP requires selecting codemode or tool_search");
     cliArgs.push("-e", this.environment.guardPath);
-    return { cwd: directory, model: selection.model, tools: selection.tools, inheritExtensions: false, cliArgs, selection: { ...selection, contextFiles },
-      childPolicy: { version: 1, builtins, toolSources, model: selection.model, settings: this.config!.childSettings ?? {},
-        mcp: { servers, inheritCredentials: mcpPolicy.inheritCredentials }, agentDir: this.environment.agentDir,
-        projectTrusted: this.environment.projectTrusted && withinProject } };
+    return {
+      cwd: directory, model: selection.model, tools: selection.tools, inheritExtensions: false,
+      cliArgs, selection: { ...selection, contextFiles }, toolSources,
+    };
   }
 }

@@ -13,8 +13,8 @@ const provider = fileURLToPath(new URL("./fixtures/notification-provider.mjs", i
 const executable = process.env.PEER_TEST_EXECUTABLE ?? process.execPath;
 const executableArgs = process.env.PEER_TEST_EXECUTABLE ? [] : [cli];
 
-for (const mode of ["read", "collect", "default", "unread", "halt", "kill"]) {
-  test(`real parent/child RPC notification: ${mode}`,  { timeout: 20000, skip: process.platform === "win32" }, async () => {
+for (const mode of ["read", "collect", "default", "unread", "kill"]) {
+  test(`real parent/child RPC notification: ${mode}`, { timeout: 20000, skip: process.platform === "win32" }, async () => {
     const root = tempRoot("notice-parent-rpc-");
     const agentDir = join(root, "agent"), bin = join(root, "bin");
     mkdirSync(agentDir); mkdirSync(bin);
@@ -41,35 +41,23 @@ for (const mode of ["read", "collect", "default", "unread", "halt", "kill"]) {
     try {
       child.stdin.write(JSON.stringify({ type: "prompt", message: "Exercise notification delivery." }) + "\n");
       await waitFor(() => hasText("PARENT FINISHED"));
-      if (mode === "halt" || mode === "kill") {
+      if (mode === "kill") {
         const parentId = readdirSync(join(agentDir, "subagents"))[0];
         const registryPath = join(agentDir, "subagents", parentId, "registry.json");
         const worker = new RegistryStore(registryPath).load()!.agents[0];
-        child.stdin.write(JSON.stringify({ type: "prompt", message: `/subagents ${mode} ${worker.id}` }) + "\n");
-        if (mode === "kill") {
-          await waitFor(() => events.some(e => e.type === "extension_ui_request" && e.method === "confirm"));
-          const confirmation = events.find(e => e.type === "extension_ui_request" && e.method === "confirm");
-          child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: confirmation.id, confirmed: true }) + "\n");
-        }
-        await waitFor(() => hasText("REPORT RECEIVED"));
-        await waitFor(() => new RegistryStore(registryPath).load()!.agents[0].hold?.outcome === "confirmed");
-        const after = new RegistryStore(registryPath).load()!;
-        assert.equal(after.agents[0].hold?.kind, mode);
-        assert.equal(after.agents[0].hold?.outcome, "confirmed");
-        assert.equal(after.agents[0].status, mode === "kill" ? "stopped" : "idle");
+        child.stdin.write(JSON.stringify({ type: "prompt", message: `/subagents kill ${worker.id}` }) + "\n");
+        await waitFor(() => events.some(e => e.type === "extension_ui_request" && e.method === "confirm"));
+        const confirmation = events.find(e => e.type === "extension_ui_request" && e.method === "confirm");
+        child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: confirmation.id, confirmed: true }) + "\n");
+        await waitFor(() => new RegistryStore(registryPath).load()!.agents[0].status === "stopped");
       } else if (mode === "unread") await waitFor(() => hasText("REPORT RECEIVED"));
       await new Promise(resolve => setTimeout(resolve, 350));
       const reports = events.filter(e => e.type === "message_end" && e.message?.customType === "subagent-report");
-      if (["halt", "kill"].includes(mode)) {
-        assert.ok(reports.length >= 1 && reports.length <= 2, JSON.stringify(events));
-        assert.match(reports.map(report => report.message.content).join("\n"), /confirmed/);
-      } else assert.equal(reports.length, ["read", "collect", "default"].includes(mode) ? 0 : 1, JSON.stringify(events));
-      if (mode === "halt" || mode === "kill") assert.match(reports[0].message.content, /HUMAN SUPERVISION/);
+      assert.equal(reports.length, mode === "unread" ? 1 : 0, JSON.stringify(events));
       assert.equal(events.filter(e => e.type === "extension_error").length, 0, stderr);
       const parentId = readdirSync(join(agentDir, "subagents"))[0];
       const registry = new RegistryStore(join(agentDir, "subagents", parentId, "registry.json")).load()!;
       assert.deepEqual(registry.pendingNotices, []);
-      assert.deepEqual(registry.agents[0].config.coordination, { owns: [join(root, "src")], outputs: [join(root, "report.md")] });
       if (mode === "collect" || mode === "default") assert.equal(registry.agents[0].resultReview?.status, "reviewed");
     } finally {
       child.kill("SIGTERM");
