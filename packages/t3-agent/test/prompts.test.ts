@@ -24,11 +24,7 @@ for (const [name, stop, standaloneTool] of intents) {
   test(`/t3-${name} opens with its deliverable and stop line`, () => {
     const body = prompt(name).trim();
     assert.match(body.split("\n")[0]!, stop);
-    if (name !== "chart" && name !== "handoff") {
-      assert.match(body, /when p3stack's routing reminder is present in this request, follow the playbook it routes to for the procedure, within this stop line/i);
-      assert.match(body, /without (?:that|the) reminder:/i);
-    }
-    assert.ok(body.includes(standaloneTool), "the standalone procedure is still available");
+    assert.ok(body.includes(standaloneTool), "the procedure names its primary T3 tool");
   });
 }
 
@@ -40,8 +36,8 @@ test("a delegate wave can finish dispatch before yielding to completion wakes", 
 });
 
 test("babysit fixes failures and answers comments before falling back to a forge report", () => {
-  const standalone = prompt("babysit").split("Without that reminder:")[1]!;
-  for (const doc of [standalone, skill]) {
+  const babysit = prompt("babysit");
+  for (const doc of [babysit, skill]) {
     const fix = doc.search(/fix (?:verified failures|failing checks)[^\n]*comments/i);
     const fallback = doc.search(/if\b[^\n]*?\beither[^\n]*(?:unavailable|absent)[^\n]*forge status[^\n]*stop/i);
     assert.ok(fix >= 0 && fallback > fix, "a missing watch must not skip the fix pass");
@@ -49,13 +45,13 @@ test("babysit fixes failures and answers comments before falling back to a forge
 });
 
 test("babysit handles watch registration before yielding", () => {
-  const standalone = prompt("babysit").split("Without that reminder:")[1]!;
-  for (const doc of [standalone, skill]) {
+  const babysit = prompt("babysit");
+  for (const doc of [babysit, skill]) {
     assert.match(doc, /`watching: false`[^\n]*report/i, "an inactive watch cannot wake the thread");
     assert.match(doc, /checks already pass[^\n]*recheck readiness/i, "the checks wake can be absent on registration");
     assert.match(doc, /yield only for a remaining blocker[^\n]*wake/i);
   }
-  assert.match(standalone, /(?:if ready|if checks pass)[^.]*go to step 3/i, "a ready PR must still remove its watch");
+  assert.match(babysit, /(?:if ready|if checks pass)[^.]*go to step 3/i, "a ready PR must still remove its watch");
 });
 
 test("review pins a default base and orders severity within each axis", () => {

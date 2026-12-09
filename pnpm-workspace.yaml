@@ -1,6 +1,5 @@
 packages:
   - 'packages/*'
-  - 'packages/p3stack/*'
   - 'scripts/lint-skill'
 
 # Pi supplies runtime peers. Development copies are explicitly declared.

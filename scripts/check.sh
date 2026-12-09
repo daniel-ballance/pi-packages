@@ -15,7 +15,7 @@ export PI_TELEMETRY=0
 export PI_SKIP_VERSION_CHECK=1
 unset PEER_TEST_EXECUTABLE PEER_TEST_CLI
 unset PI_CODING_AGENT_DIR PI_CODING_AGENT_SESSION_DIR PI_PACKAGE_DIR
-unset PI_SUBAGENT PI_SUBAGENT_ALLOWED_TOOLS PI_SUBAGENT_PEER_FD PI_SUBAGENT_POLICY
+unset PI_SUBAGENT PI_SUBAGENT_ALLOWED_TOOLS PI_SUBAGENT_MODEL PI_SUBAGENT_TOOL_SOURCES
 unset T3_MCP_URL T3_MCP_BEARER_TOKEN T3_PI_RUNTIME_MODE T3_PI_MCP_EXTENSION_PATH
 # Git hooks export repository variables such as GIT_DIR. Left set, every git
 # command in a check (submodule pins, git apply) would act on this repository
@@ -35,7 +35,7 @@ printf '\n%s\n' '== repository tests =='
 if [[ -f "$ROOT/.pi/subagents.json" ]]; then
   printf '%s\n' '== project subagent policy =='
   (
-    cd "$ROOT/packages/p3stack/subagents"
+    cd "$ROOT/packages/subagents"
     POLICY_PATH="$ROOT/.pi/subagents.json" node --import tsx --input-type=module -e '
       import { readFileSync } from "node:fs";
       import { parsePolicy } from "./extensions/subagents/src/policy.ts";
@@ -48,10 +48,8 @@ fi
 
 printf '\n%s\n' '== global Pi configuration =='
 python3 -B -m unittest discover -s global/tests
-node packages/p3stack/generator/check-registry.mjs
-node packages/p3stack/generator/lint-hosts.mjs
 (
-  cd "$ROOT/packages/p3stack/subagents"
+  cd "$ROOT/packages/subagents"
   POLICY_PATH="$ROOT/global/subagents.json" node --import tsx --input-type=module -e '
     import { readFileSync } from "node:fs";
     import { parsePolicy } from "./extensions/subagents/src/policy.ts";
@@ -65,7 +63,7 @@ printf '\n%s\n' '== lint-skill: test =='
 "$PACKAGE_MANAGER" --prefix scripts/lint-skill run test
 
 shopt -s nullglob
-package_jsons=(packages/*/package.json packages/p3stack/*/package.json)
+package_jsons=(packages/*/package.json)
 if ((${#package_jsons[@]} == 0)); then
   printf '%s\n' 'No packages found under packages/' >&2
   exit 1
@@ -78,10 +76,6 @@ for package_json in "${package_jsons[@]}"; do
   "$PACKAGE_MANAGER" --prefix "$package_dir" run check
   printf '\n== %s: test ==\n' "$package_name"
   "$PACKAGE_MANAGER" --prefix "$package_dir" run test
-  if [[ "$package_name" == "mcp-client" ]]; then
-    printf '\n== %s: format:check ==\n' "$package_name"
-    "$PACKAGE_MANAGER" --prefix "$package_dir" run format:check
-  fi
 done
 
 printf '\n%s\n' 'Root check passed.'

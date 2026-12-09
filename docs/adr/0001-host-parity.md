@@ -1,6 +1,6 @@
 # Host parity: one contract per capability, a native backend per host
 
-Pi runs in a terminal and under T3 Code. Skills ask for a capability, such as delegation or scheduling. The [host map](../../packages/p3stack/extra/skills/poteto-mode/references/host-capabilities.md) links each capability to the operations and gaps for the current host. Extensions use [the shared helper](../../shared/host.ts) to detect the host.
+Pi runs in a terminal and under T3 Code. Extensions use [the shared helper](../../shared/host.ts) to detect the host and provide one contract per capability with a host-native backend.
 
 ## Considered options
 
@@ -11,5 +11,5 @@ Pi runs in a terminal and under T3 Code. Skills ask for a capability, such as de
 ## Consequences
 
 - Keep tool results useful as plain text. Check `hasUI` before calling the UI. If an unattended question needs a default, tell the caller which default to apply. A display-only command can do nothing without a UI.
-- In p3stack, `npm test` runs `test/extension.test.ts` and `test/roles.test.ts` with `T3_MCP_URL` unset and again with a fake URL. These suites exercise host-dependent setup, roles, delegation briefs, and mode display. Add any new host-sensitive suite to the second pass. The compiler corpus, generator, static checks, and playbook helpers do not select a host and run once. The root gate runs the nested components' own suites separately. In subagents, select both launches inside host-sensitive tests. `npm test` then runs the whole suite again with a fake URL (about 11 seconds), so a test that forgets to select a host fails there. Native RPC fixtures clear the URL for their Pi child; T3 does not start a native Manager. Root packaging tests load the same installation on both hosts.
+- In host-sensitive packages (`subagents`, `todo`, `t3-agent`), `npm test` runs with `T3_MCP_URL` unset and again with a fake URL so host-specific behavior is covered on both hosts. Native RPC fixtures clear the URL for their Pi child; T3 does not start a native Manager. Root packaging tests load the same installation on both hosts.
 - A fake URL exercises a code path, not the T3 bridge. Check live behavior under T3 before claiming that a capability works there.

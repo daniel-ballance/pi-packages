@@ -38,7 +38,7 @@ Install the package normally. Existing explicit T3 launch arguments remain
 compatible, but are not needed to choose a different system prompt. If you keep
 one, it must name the same extension file the installed package loads; a second
 copy registers duplicate tools. See the
-[T3 settings guide](../p3stack/docs/landing/t3-settings.md).
+[T3 settings guide](../../docs/t3-settings.md).
 
 Pi prices each turn at the API's list prices from its own Claude catalog, as
 it does for other subscription providers, so the footer shows what the same
@@ -212,7 +212,7 @@ an explanation instead of running.
 ### Subagents
 
 A child Pi process needs this extension loaded to use these models. With
-p3stack's subagents component, name it as `loaded:claude-subscription` in the
+the `subagents` package, name it as `loaded:claude-subscription` in the
 subagent policy's `extensions` allowlist and under `providerExtensions` for
 `claude`. The built-in policy does this when no `subagents.json`
 exists and this extension loaded from one file. A child started with its own

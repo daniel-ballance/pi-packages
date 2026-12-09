@@ -27,9 +27,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Initialize submodules
-        run: git submodule update --init --recursive
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { gitAt, gitEnv } from "../packages/p3stack/generator/git-env.mjs";
+import { gitAt, gitEnv } from "./git-env.mjs";
 import { piSdk } from "./pi-sdk.mjs";
 
 const { DefaultResourceLoader, parseArgs, SettingsManager } = await import(piSdk);
@@ -16,32 +16,26 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const githubSource = "git:github.com/daniel-ballance/pi-packages";
 const rootExtensions = [
   "packages/claude-subscription/extensions/claude-subscription/index.ts",
-  "packages/p3stack/extensions/p3stack/index.ts",
-  "packages/p3stack/subagents/extensions/subagents/index.ts",
-  "packages/p3stack/todo/extensions/todo/index.ts",
+  "packages/antigravity-provider/extensions/antigravity-provider/index.ts",
+  "packages/subagents/extensions/subagents/index.ts",
+  "packages/todo/extensions/todo/index.ts",
+  "packages/ask-user/extensions/ask-user/index.ts",
   "packages/computer-use/extensions/computer-use/index.ts",
   "packages/self-reload/extensions/self-reload/index.ts",
-  "packages/web-search/extensions/web-search/index.ts",
   "packages/t3-agent/extensions/t3-agent/index.ts",
 ];
 const packageDirs: Record<string, string> = {
   "claude-subscription": "packages/claude-subscription",
+  "antigravity-provider": "packages/antigravity-provider",
+  subagents: "packages/subagents",
+  todo: "packages/todo",
+  "ask-user": "packages/ask-user",
   "computer-use": "packages/computer-use",
-  "mcp-client": "packages/mcp-client",
-  p3stack: "packages/p3stack",
   "self-reload": "packages/self-reload",
-  subagents: "packages/p3stack/subagents",
   "t3-agent": "packages/t3-agent",
-  todo: "packages/p3stack/todo",
-  "web-search": "packages/web-search",
 };
-type SkillRow = { action: string; name?: string };
-const registry: SkillRow[] = JSON.parse(await readFile(join(root, "packages/p3stack/registry/skills.json"), "utf8"));
 const hosts = ["cli", "t3"] as const;
-const nativeSkills = (host: typeof hosts[number]) => host === "cli" ? ["subagents", "workflows"] : [];
-function assertSkillMenu(actual: string[], native: string[], rows = registry) {
-  assert.deepEqual(actual, [...native, ...rows.filter(row => row.action === "emit").map(row => row.name)].sort());
-}
+const nativeSkills = (host: typeof hosts[number]) => host === "cli" ? ["subagents"] : [];
 
 async function load(packages: string[], base: string, options: { host?: typeof hosts[number]; agentDir?: string; extensions?: string[] } = {}) {
   const temp = tempRoot("pi-package-discovery-");
@@ -64,7 +58,7 @@ async function load(packages: string[], base: string, options: { host?: typeof h
     // loader with resources_discover results; exercise that boundary without opening Pi.
     const native = loader.getExtensions().extensions.find(ext => ext.path.endsWith("/extensions/subagents/index.ts"));
     if (native) {
-      assert.ok(!loader.getSkills().skills.some(s => ["subagents", "workflows"].includes(s.name)), "native skills are not static resources");
+      assert.ok(!loader.getSkills().skills.some(s => s.name === "subagents"), "native skills are not static resources");
       for (const discover of native.handlers.get("resources_discover") ?? []) {
         const result = await discover({ type: "resources_discover", cwd: temp, reason: "startup" }, { mode: "rpc" });
         loader.extendResources({ skillPaths: result.skillPaths?.map(path => ({ path, metadata: { source: native.path, scope: "temporary", origin: "top-level" } })) });
@@ -85,7 +79,7 @@ async function load(packages: string[], base: string, options: { host?: typeof h
   }
 }
 
-/** What GitHub serves: every tracked file, without submodule contents, which Pi never initializes. */
+/** What GitHub serves: every tracked file in the repository. */
 function publish(bare: string, work: string) {
   const entries = gitAt(root, "ls-files", "-s", "-z").split("\0").filter(Boolean);
   for (const entry of entries) {
@@ -103,21 +97,7 @@ function publish(bare: string, work: string) {
   gitAt(work, "clone", "--quiet", "--bare", work, bare);
 }
 
-test("discovery rejects a reference shipped as a command in place of an emitted skill", async () => {
-  const temp = tempRoot("bad-package-menu-");
-  try {
-    const rows = registry.filter(row => ["tdd", "regression-test"].includes(row.name ?? ""));
-    const dir = join(temp, "skills/regression-test");
-    mkdirSync(dir, { recursive: true });
-    await writeFile(join(temp, "package.json"), JSON.stringify({ name: "bad-menu", pi: { skills: ["./skills"] } }));
-    await writeFile(join(dir, "SKILL.md"), "---\nname: regression-test\ndescription: Check a regression.\n---\n");
-    const result = await load([temp], temp);
-    assert.deepEqual(result.skills, ["regression-test"]);
-    assert.throws(() => assertSkillMenu(result.skills, [], rows), /tdd/);
-  } finally { await rm(temp, { recursive: true, force: true }); }
-});
-
-test("pi install git:github.com/daniel-ballance/pi-packages loads the six packages, and T3's launch argument loads claude-subscription once, first", async () => {
+test("pi install git:github.com/daniel-ballance/pi-packages loads all eight packages, and T3's launch argument loads claude-subscription once, first", async () => {
   const temp = tempRoot("pi-git-install-");
   const agentDir = join(temp, "agent"), home = join(temp, "home");
   try {
@@ -148,14 +128,13 @@ test("pi install git:github.com/daniel-ballance/pi-packages loads the six packag
 
     const result = await load([githubSource], installed, { agentDir });
     assert.deepEqual(result.extensions, rootExtensions);
-    assertSkillMenu(result.skills, nativeSkills("cli"));
-    assert.equal(result.skillPaths.tdd, "packages/p3stack/skills/tdd/SKILL.md");
-    assert.equal(result.skillPaths.subagents, "packages/p3stack/subagents/skills/subagents/SKILL.md");
+    assert.deepEqual(result.skills, nativeSkills("cli"));
+    assert.equal(result.skillPaths.subagents, "packages/subagents/skills/subagents/SKILL.md");
     assert.deepEqual(result.skillDiagnostics, []);
     for (const dir of ["", ...Object.values(packageDirs)]) {
       await assert.rejects(readFile(join(installed, dir, "node_modules/@earendil-works/pi-coding-agent/package.json")), dir || "root");
     }
-    for (const dir of ["packages/claude-subscription", "packages/p3stack", "packages/computer-use", "packages/self-reload", "packages/web-search", "packages/t3-agent"]) {
+    for (const dir of Object.values(packageDirs)) {
       const manifest = JSON.parse(await readFile(join(installed, dir, "package.json"), "utf8"));
       for (const dependency of Object.keys(manifest.dependencies ?? {})) {
         const paths = createRequire(join(installed, dir, "package.json")).resolve.paths(dependency) ?? [];
@@ -169,8 +148,7 @@ test("pi install git:github.com/daniel-ballance/pi-packages loads the six packag
     assert.deepEqual(extensions, [claudeSubscription]);
     const underT3 = await load([githubSource], installed, { host: "t3", agentDir, extensions });
     assert.deepEqual(underT3.extensions, rootExtensions);
-    assertSkillMenu(underT3.skills, nativeSkills("t3"));
-    assert.equal(underT3.skillPaths.tdd, "packages/p3stack/skills/tdd/SKILL.md");
+    assert.deepEqual(underT3.skills, nativeSkills("t3"));
     assert.deepEqual(underT3.skillDiagnostics, []);
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -185,7 +163,7 @@ test("pnpm production workspace loads the root package without development depen
     for (const name of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "packages"]) {
       await cp(join(root, name), join(temp, name), {
         recursive: true,
-        filter: path => !["node_modules", "vendor", ".git"].includes(basename(path)),
+        filter: path => !["node_modules", ".git"].includes(basename(path)),
       });
     }
     execFileSync("pnpm", ["install", "--prod", "--frozen-lockfile", "--ignore-scripts"], {
@@ -194,7 +172,7 @@ test("pnpm production workspace loads the root package without development depen
     for (const host of hosts) {
       const result = await load([temp], temp, { host });
       assert.deepEqual(result.extensions, rootExtensions);
-      assertSkillMenu(result.skills, nativeSkills(host));
+      assert.deepEqual(result.skills, nativeSkills(host));
     }
     for (const dir of Object.values(packageDirs)) {
       await assert.rejects(readFile(join(temp, dir, "node_modules/@earendil-works/pi-coding-agent/package.json")), dir);
@@ -242,44 +220,18 @@ for (const [name, dir] of Object.entries(packageDirs)) test(`${name} packs and l
     const { packed, files } = unpack(source, temp, manifest.dependencies);
     const extensions = manifest.pi.extensions.map((entry: string) => entry.replace(/^\.\//, ""));
     assert.ok(extensions.length, `${name} declares an extension`);
-    for (const host of ["p3stack", "subagents", "t3-agent", "todo"].includes(name) ? hosts : ["cli"] as const) {
+    for (const host of ["antigravity-provider", "ask-user", "subagents", "t3-agent", "todo"].includes(name) ? hosts : ["cli"] as const) {
       const result = await load([packed], packed, { host });
       assert.deepEqual(result.extensions, extensions);
       assert.deepEqual(result.skillDiagnostics, []);
-      if (name === "p3stack") {
-        assert.deepEqual(result.extensions, rootExtensions.filter(path => path.startsWith(`${dir}/`)).map(path => relative(dir, path)));
-        assertSkillMenu(result.skills, nativeSkills(host));
-        assert.equal(result.skillPaths.tdd, "skills/tdd/SKILL.md");
-        assert.equal(result.skillPaths["regression-test"], undefined);
-      } else assert.deepEqual(result.skills, name === "subagents" ? nativeSkills(host) : []);
+      assert.deepEqual(result.skills, name === "subagents" ? nativeSkills(host) : []);
     }
     assert.ok(!files.some(file => file.includes("node_modules/")));
     assert.ok(!files.some(file => /(^|\/)test\//.test(file)));
-    if (name === "p3stack") {
-      assert.ok(files.includes("skills/tdd/references/regression-test.md"));
-      const skill = join(packed, "subagents/skills/workflows");
-      const body = await readFile(join(skill, "SKILL.md"), "utf8");
-      const link = body.match(/\[the workflow contract\]\(([^)]+)\)/)?.[1];
-      assert.ok(link, "workflow skill links its required contract");
-      assert.match(await readFile(join(skill, link), "utf8"), /limits\.maxAttempts/);
-      const nestedPackages = [];
-      for (const path of files.filter(file => file.endsWith("/package.json"))) {
-        const child = JSON.parse(await readFile(join(packed, path), "utf8"));
-        if (child.pi) nestedPackages.push(child.name);
-      }
-      assert.deepEqual(nestedPackages.sort(), ["subagents", "todo"]);
-      assert.ok(files.includes("subagents/skills/subagents/SKILL.md"));
-      assert.ok(files.includes("subagents/skills/workflows/SKILL.md"));
-    }
     if (name === "subagents") {
       assert.ok(files.includes("skills/subagents/SKILL.md"));
       assert.ok(files.includes("skills/subagents/reference/configuration.md"));
-      assert.ok(files.includes("skills/subagents/reference/builtins.md"));
-      assert.ok(files.includes("skills/workflows/SKILL.md"));
-    }
-    if (name === "p3stack" || name === "subagents") {
-      const guide = name === "p3stack" ? "subagents/skills/subagents/" : "skills/subagents/";
-      assert.ok(!files.some(f => f.startsWith(guide) && /\.(?:[cm]?[jt]s|py|sh)$/.test(f)), "the setup skill ships guidance, not research scripts");
+      assert.ok(!files.some(f => f.startsWith("skills/subagents/") && /\.(?:[cm]?[jt]s|py|sh)$/.test(f)), "the setup skill ships guidance, not research scripts");
     }
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
