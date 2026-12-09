@@ -1,6 +1,6 @@
 # Wake loops are bounded policy, not behaviour configuration
 
-p3stack's autonomous playbooks need a Parent that can wake itself to check a condition. A loop needs an explicit request within policy limits: minimum interval, maximum ticks, and maximum duration. With no policy file, the built-in policy enables bounded loops. In a user policy, omitting `loops` disables them so existing configurations do not gain billable turns.
+Autonomous workflows may need a Parent that can wake itself to check a condition. A loop needs an explicit request within policy limits: minimum interval, maximum ticks, and maximum duration. With no policy file, the built-in policy enables bounded loops. In a user policy, omitting `loops` disables them so existing configurations do not gain billable turns.
 
 ## Considered options
 

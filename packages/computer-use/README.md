@@ -118,8 +118,7 @@ Pi; use `computer_use` / `computer_use_reset`, not `mcp__mac_computer_use` tools
 Do not interrupt a server another running session is using. This change does
 not edit your MCP configuration automatically. Pi's native MCP client currently
 cannot answer this runtime's form elicitations, so keeping that entry does not
-provide a working alternative for app actions. The optional `mcp-client` package
-is not needed and has separate approval/configuration semantics.
+provide a working alternative for app actions.
 
 ## Use
 

@@ -1,6 +1,6 @@
 # Nested Children go through one root Manager
 
-p3stack's orchestrate playbook needs coordinator Children that can delegate. A Child below the depth limit can receive delegation tools that forward calls to the root Manager. That Manager uses the same Allowlist for every Child and limits calls to the caller's subtree.
+Multi-level orchestration needs coordinator Children that can delegate. A Child below the depth limit can receive delegation tools that forward calls to the root Manager. That Manager uses the same Allowlist for every Child and limits calls to the caller's subtree.
 
 With no policy file, the built-in limit is depth 2. In a user policy, an omitted `maxDepth` means depth 1. Adding nesting did not broaden existing user policies.
 

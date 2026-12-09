@@ -68,27 +68,16 @@ test("pnpm graph excludes vulnerable MCP SDK and undici versions", async (): Pro
   for (const item of entries) assertSafe(item[1] ?? item[3] ?? "", item[2] ?? item[4], "pnpm graph");
 });
 
-test("standalone MCP transitive security fixes stay above their reviewed floors", async (): Promise<void> => {
-  const lock: unknown = JSON.parse(await readFile(join(root, "packages/mcp-client/package-lock.json"), "utf8"));
-  assert.ok(typeof lock === "object" && lock !== null && "packages" in lock);
-  assert.ok(typeof lock.packages === "object" && lock.packages !== null);
-  const entries: [string, unknown][] = Object.entries(lock.packages);
-  for (const name of ["fast-uri", "ip-address", "proxy-addr"]) {
-    const found = entries.filter(([path]: [string, unknown]): boolean => path.endsWith(`node_modules/${name}`));
-    assert.ok(found.length > 0);
-    for (const [path, entry] of found) {
-      assert.ok(typeof entry === "object" && entry !== null && "version" in entry);
-      assertSafe(name, entry.version, path);
-    }
-  }
-});
-
-test("installed legacy development hosts actually resolve patched undici", async (): Promise<void> => {
-  for (const name of ["mcp-client", "self-reload", "web-search"]) {
-    const packageRequire = createRequire(join(root, workspacePackages(root).get(name)!.dir, "package.json"));
-    const sdkName = "@earendil-works/pi-coding-agent";
+test("installed development hosts actually resolve patched undici", async (): Promise<void> => {
+  const sdkName = "@earendil-works/pi-coding-agent";
+  let checked = 0;
+  for (const { dir } of workspacePackages(root).values()) {
+    const pkgPath = join(root, dir, "package.json");
+    const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
+    if (!pkg.devDependencies?.[sdkName]) continue;
+    const packageRequire = createRequire(pkgPath);
     const moduleRoot = packageRequire.resolve.paths(sdkName)?.find(path => existsSync(join(path, sdkName, "package.json")));
-    assert.ok(moduleRoot);
+    assert.ok(moduleRoot, `${dir} resolves ${sdkName}`);
     const sdk = await realpath(join(moduleRoot, sdkName));
     const manifest = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
     const require = createRequire(join(sdk, manifest.main));
@@ -96,14 +85,24 @@ test("installed legacy development hosts actually resolve patched undici", async
     const dependency: unknown = JSON.parse(await readFile(path, "utf8"));
     assert.ok(typeof dependency === "object" && dependency !== null && "version" in dependency);
     assertSafe("undici", dependency.version, path);
+    checked++;
   }
+  assert.ok(checked > 0);
 });
 
-test("installed legacy MCP transport uses the patched SDK", async (): Promise<void> => {
-  const require = createRequire(join(root, "packages/mcp-client/package.json"));
-  const entry = require.resolve("@modelcontextprotocol/sdk/client/index.js");
-  const path = join(dirname(entry), "../../../package.json");
-  const manifest: unknown = JSON.parse(await readFile(path, "utf8"));
-  assert.ok(typeof manifest === "object" && manifest !== null && "version" in manifest);
-  assertSafe("@modelcontextprotocol/sdk", manifest.version, path);
+test("installed MCP SDK consumers use the patched SDK", async (): Promise<void> => {
+  let checked = 0;
+  for (const { dir } of workspacePackages(root).values()) {
+    const pkgPath = join(root, dir, "package.json");
+    const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
+    if (!pkg.dependencies?.["@modelcontextprotocol/sdk"]) continue;
+    const require = createRequire(pkgPath);
+    const entry = require.resolve("@modelcontextprotocol/sdk/client/index.js");
+    const path = join(dirname(entry), "../../../package.json");
+    const manifest: unknown = JSON.parse(await readFile(path, "utf8"));
+    assert.ok(typeof manifest === "object" && manifest !== null && "version" in manifest);
+    assertSafe("@modelcontextprotocol/sdk", manifest.version, path);
+    checked++;
+  }
+  assert.ok(checked > 0);
 });

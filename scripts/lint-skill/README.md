@@ -180,6 +180,6 @@ skill result contains findings, external dependencies with verification status,
 and applied exceptions. Paths are absolute; output ordering is deterministic.
 
 Run `npm test` in this directory for the fixture and CLI tests; the root
-`./scripts/check.sh` runs them before any package check. The p3stack generator calls the CLI before installing or checking its output,
+`./scripts/check.sh` runs them before any package check, and packages call it with explicit skill directories in their `check` scripts.
 with every staged skill directory and the staged `skills/` as the resource root.
 Warnings remain visible; strict mode is opt-in.

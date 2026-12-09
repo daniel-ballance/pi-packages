@@ -1,9 +1,8 @@
-# p3stack
+# pi-packages
 
-The repository root is one Pi package. It loads six packages: claude-subscription,
-p3stack, computer-use, self-reload, web-search, and t3-agent. p3stack owns the router, the
-generated workflows, and its nested subagents and todo components. Each package keeps
-its own tests. `packages/mcp-client/` stays a separate optional replacement for native MCP.
+The repository root is one Pi package. It loads eight packages: `claude-subscription`,
+`antigravity-provider`, `subagents`, `todo`, `ask-user`, `computer-use`, `self-reload`,
+and `t3-agent`. Each package keeps its own tests.
 
 ## Language
 
@@ -165,11 +164,8 @@ identifies T3 by its nonempty `T3_MCP_URL`.
 _Avoid_: mode (Pi's `--mode rpc` is a transport; T3 also runs Pi over RPC), platform
 
 **Contract**:
-The capability a skill asks for, such as delegating or asking the human.
+The capability an extension or skill provides across hosts, such as delegation, task tracking, or asking the human.
 _Avoid_: interface, API
-
-**Host map**:
-The [shared capability reference](packages/p3stack/extra/skills/poteto-mode/references/host-capabilities.md) and its two host-specific files. A skill reads the shared entry and follows only its own host's link for the operation or fallback.
 
 **Backend**:
 The host-native tool that satisfies a Contract on one Host, such as `subagent_spawn`
@@ -178,7 +174,7 @@ backend on one host.
 _Avoid_: adapter, driver, provider (Pi uses that word for model providers)
 
 **Duplicated primitive**:
-A package tool whose capability T3 also supplies. Native subagents registers no delegation tools under T3, whereas `todo` stays direct on both hosts.
+A package tool whose capability T3 also supplies. Native subagents registers no delegation tools under T3, whereas `todo` and `ask_user` stay direct on both hosts.
 _Avoid_: hidden, disabled (both mean unreachable, which deferred is not)
 
 **Loadout**:
@@ -189,55 +185,8 @@ _Avoid_: toolset, profile
 A T3 object identified in a tool result, such as a delegated task, schedule, watched pull request, thread, preview tab, or device. A recorded tab is not necessarily the caller's to close.
 _Avoid_: resource (Pi uses that word for skills, prompts and themes), task (one kind of Handle)
 
-**Role default**:
-The model and thinking level requested for a p3stack role, from a role file or a built-in hint. It guides model selection, not the whole Composition, and remains subject to the host's catalog.
-_Avoid_: profile, preset (see Composition)
-
-### Routing
-
-**Route**:
-A row that matches the requested deliverable and Grant to a first read or an inline action.
-_Avoid_: mapping, dispatch
-
-**Skill reference**:
-A procedure read through its owning skill rather than invoked as a command. A Route or Chain can select the reference directly.
-
-**Chain**:
-A conditional read that the generator inserts before or after a named playbook step. The model follows the **p3stack only** instruction when its condition holds.
-_Avoid_: hook, step (the playbook's own numbered items are steps)
-
-**Grant**:
-Who decides covered product choices: the human under `default`, or the agent under `full-autonomy`, with operator gates intact. An explicit request can raise the Grant for one task without changing the session branch's saved Grant.
-_Avoid_: mode (the mode is on or off), autonomy level
-
-**Brief**:
-A parent's instructions for one delegated assignment, including scope, limits, and the evidence to return. The [brief header](docs/adr/0006-mechanical-procedures-become-tools.md) carries the saved Grant; the parent states any task-only increase in the brief itself.
-
-**House policy**:
-One of the router's numbered rules that takes precedence over a routed skill, for example the rule that a review ends at a report.
-
-**Floor**:
-The part of the quality bar that holds with no setup and under every Grant: no new
-suppressions, skipped or deleted tests, stubs, swallowed errors, or weakened
-thresholds. `floor-check.mjs` checks it; `floor-ok: <reason>` explains a line.
-_Avoid_: quality gate (that is a project's whole `CONSTRAINTS.md` bar)
-
 **Ledger**:
-The [execution ledger](packages/p3stack/skills/p3stack-mode/references/execution-ledger.md) is the coordinator's private, append-only record of attempts, checkouts, commit IDs, evidence, and pending gates for a long-running unit or multi-unit plan. The T3 handle ledger instead records the last observed state of Handles on a session branch.
-_Avoid_: decision trail (that is the audit record `show-me-your-work` keeps)
-
-**Description lint**:
-An offline vocabulary check that ranks example prompts against the names and descriptions of model-invoked skills. A passing rank is not an observed routing decision.
-
-**Interactive prototype**:
-A prototype a human tries and judges: a single shareable HTML file around a
-liftable pure module, or UI variants on the real route on a `prototype/<name>`
-branch. The Prototype playbook's other branch is judged by the agent observing it.
-
-**Watch-only source**:
-A vendored upstream that ships only its license. Every skill row is a drop, and
-`rules/borrowed.json` names the p3stack files that restate its ideas, so a bump
-flags changes to those ideas for review.
+The T3 handle ledger records the last observed state of Handles on a session branch.
 
 ### Boundaries
 
@@ -262,7 +211,5 @@ _Avoid_: results, findings (use those for what the Parent has verified)
   inside a workflow Run. A manually spawned Child is a Child.
 - **"profile" / "role"** were considered and rejected. Composing a fixed profile
   caps what the Parent can build. The concept is **Composition**, chosen per Child.
-  p3stack's **Role default** is narrower: a model hint per role, never a whole
-  Composition.
 - **"done"** conflated three different facts. Resolved: **Settled** (turn ended),
   **Accepted** (RPC queued), **Validated** (a Check passed). Say which one.

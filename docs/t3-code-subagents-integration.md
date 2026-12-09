@@ -1,6 +1,6 @@
 # Retired T3 Code and Pi subagents integration
 
-> Retired by the pinned host map and one-package consolidation. See [About p3stack](p3stack.md) for the current host contract. The integration notes below are historical.
+> Retired by [ADR 0001](adr/0001-host-parity.md) and the root package layout. The integration notes below are historical.
 
 Research date: **2026-10-06**. The findings and evidence limits below describe the initial read-only research phase.
 

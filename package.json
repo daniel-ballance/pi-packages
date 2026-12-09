@@ -8,7 +8,6 @@
   },
   "workspaces": [
     "packages/*",
-    "packages/p3stack/*",
     "scripts/lint-skill"
   ],
   "scripts": {
@@ -17,40 +16,43 @@
   },
   "piBundle": [
     "packages/claude-subscription",
-    "packages/p3stack",
+    "packages/antigravity-provider",
+    "packages/subagents",
+    "packages/todo",
+    "packages/ask-user",
     "packages/computer-use",
     "packages/self-reload",
-    "packages/web-search",
     "packages/t3-agent"
   ],
   "pi": {
     "extensions": [
       "./packages/claude-subscription/extensions/claude-subscription/index.ts",
-      "./packages/p3stack/extensions/p3stack/index.ts",
-      "./packages/p3stack/subagents/extensions/subagents/index.ts",
-      "./packages/p3stack/todo/extensions/todo/index.ts",
+      "./packages/antigravity-provider/extensions/antigravity-provider/index.ts",
+      "./packages/subagents/extensions/subagents/index.ts",
+      "./packages/todo/extensions/todo/index.ts",
+      "./packages/ask-user/extensions/ask-user/index.ts",
       "./packages/computer-use/extensions/computer-use/index.ts",
       "./packages/self-reload/extensions/self-reload/index.ts",
-      "./packages/web-search/extensions/web-search/index.ts",
       "./packages/t3-agent/extensions/t3-agent/index.ts"
     ],
     "skills": [
-      "./packages/p3stack/skills",
+      "./packages/todo/skills",
       "./packages/computer-use/skills",
       "./packages/self-reload/skills",
-      "./packages/web-search/skills",
       "./packages/t3-agent/skills"
     ],
     "prompts": [
+      "./packages/subagents/prompts/**/*.md",
+      "./packages/todo/prompts/**/*.md",
       "./packages/computer-use/prompts/**/*.md",
       "./packages/self-reload/prompts/**/*.md",
-      "./packages/web-search/prompts/**/*.md",
       "./packages/t3-agent/prompts/**/*.md"
     ],
     "themes": [
+      "./packages/subagents/themes/**/*.json",
+      "./packages/todo/themes/**/*.json",
       "./packages/computer-use/themes/**/*.json",
       "./packages/self-reload/themes/**/*.json",
-      "./packages/web-search/themes/**/*.json",
       "./packages/t3-agent/themes/**/*.json"
     ]
   }
