@@ -461,4 +461,43 @@ test("the card is compact when collapsed and holds the tool list and the report 
   // A result with no record of a run, as when Pi blocks the call, is shown as its text.
   const blocked = { content: [{ type: "text" as const, text: "claude_code was not approved" }], details: undefined as never };
   assert.deepEqual(lines(h.tool.renderResult!(blocked, { expanded: false, isPartial: false }, theme, state)), ["claude_code was not approved"]);
+
+  // Injected context.keyHint takes precedence over the module import.
+  const injectedState = { ...state, keyHint: (_id: string, desc: string) => `custom-key ${desc}` } as any;
+  const injectedCollapsed = lines(h.tool.renderResult!(result, { expanded: false, isPartial: false }, theme, injectedState), 120);
+  assert.match(injectedCollapsed.at(-1) ?? "", /custom-key for the tool list and the full report/);
+});
+
+test("claude_code refuses a managed gateway account, classifies permission decisions, sets blockedKind and returns structuredContent", async t => {
+  const decisions: unknown[] = [];
+  const h = harness(t,
+    async run => {
+      run.claude.account = { subscriptionType: "enterprise", apiProvider: "gateway" };
+    },
+    async run => {
+      await run.claude.user();
+      run.init();
+      decisions.push(await run.asks("t1", "Edit", { file_path: "notes.txt", old_string: "a", new_string: "b" }));
+      decisions.push(await run.asks("t2", "Edit", { file_path: "notes.txt", old_string: "b", new_string: "c" }));
+      decisions.push(await run.asks("t3", "Edit", { file_path: "notes.txt", old_string: "c", new_string: "d" }));
+      decisions.push(await run.asks("t4", "Bash", { command: "ls" }));
+      run.finished("all checked");
+    },
+  );
+  const gw = await h.run({ task: "Check." });
+  assert.equal(gw.result.isError, true);
+  assert.match(gw.text, /using gateway/);
+  assert.deepEqual(h.spawned[0].received, []);
+
+  h.answers.push("Allow once", /^Always allow edits/, "Deny");
+  const { result } = await h.run({ task: "Edit notes.", access: "edit" });
+  assert.equal(h.questions[0].blockedKind, "permission");
+  assert.equal((decisions[0] as any).decisionClassification, "user_temporary");
+  assert.equal((decisions[1] as any).decisionClassification, "user_permanent");
+  assert.equal((decisions[2] as any).decisionClassification, "user_permanent");
+  assert.equal((decisions[3] as any).decisionClassification, "config");
+  assert.ok(h.tool.outputSchema, "claude_code declares an outputSchema for codemode");
+  assert.equal((result as any).structuredContent?.status, "done");
+  assert.equal((result as any).structuredContent?.report, "all checked");
+  assert.equal((result as any).structuredContent?.sessionId, SESSION);
 });

@@ -247,3 +247,27 @@ test("a final text answer is reported as a missing tool result, not accepted as 
   assert.match(text(output), /without returning.*tool result/);
   assert.doesNotMatch(text(output), /invented answer/);
 });
+
+test("web tools refuse managed gateway accounts before prompting and reject detachedToolCall results", async () => {
+  const gw = scriptedQuery(async function* () {
+    assert.fail("must not read stream after rejecting non-firstParty account");
+  }, { subscriptionType: "enterprise", apiProvider: "gateway" });
+  const defs: ToolDefinition<any, unknown>[] = [];
+  registerWebTools({ registerTool: (tool: ToolDefinition<any, unknown>) => { defs.push(tool); } } as unknown as ExtensionAPI, {
+    loadQuery: async () => gw.query, env: {}, cwd: "/tmp",
+  });
+  const gwOut = await defs[0].execute("c1", { query: "test" }, undefined, undefined, {} as ExtensionToolContext);
+  assert.equal(gwOut.isError, true);
+  assert.match(text(gwOut), /using gateway/);
+  assert.equal((gwOut as any).structuredContent?.ok, false);
+
+  const detached = setup(async function* (process) {
+    yield* call(process, "WebFetch", { url: "https://example.com", prompt: "Summarize" });
+    yield result({ detachedToolCall: true }, "Detached.");
+  });
+  const detachedOut = await detached.execute("fetch", { url: "https://example.com", prompt: "Summarize" });
+  assert.equal(detachedOut.isError, true);
+  assert.match(text(detachedOut), /detached before returning/);
+  assert.equal((detachedOut as any).structuredContent?.ok, false);
+  assert.ok(detached.definitions[0].outputSchema && detached.definitions[1].outputSchema);
+});

@@ -11,7 +11,7 @@ import type {
   AuthContext,
   ProviderAuthInteraction,
 } from "@earendil-works/pi-ai";
-import { loadQuery, packageVersion, probe, subscriptionEnv } from "./sdk.js";
+import { loadQuery, packageVersion, probe, subscriptionAccount, subscriptionEnv, type SubscriptionAccount } from "./sdk.js";
 
 const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
@@ -91,20 +91,9 @@ export function createClaudeCodeLogin(dependencies: ClaudeLoginDependencies = {}
 
 export const claudeCodeLogin: ApiKeyAuth & { isSubscription: true } = createClaudeCodeLogin();
 
-interface Who { email?: string; plan: string }
+const signedInAs = subscriptionAccount;
 
-/** A claude.ai subscription the SDK named. An API key or a cloud provider is not one. */
-function signedInAs(account: AccountInfo | undefined): Who | undefined {
-  if (!account) return undefined;
-  if (account.apiProvider && account.apiProvider !== "firstParty") return undefined;
-  if (account.apiKeySource && account.apiKeySource !== "none") return undefined;
-  const plan = account.subscriptionType?.trim();
-  if (!plan) return undefined;
-  const email = account.email?.trim();
-  return { email: email || undefined, plan };
-}
-
-function whoLabel(who: Who): string {
+function whoLabel(who: SubscriptionAccount): string {
   return who.email ? `${who.email} (${who.plan})` : who.plan;
 }
 
@@ -179,7 +168,7 @@ async function signIn(
 async function namedAccount(
   account: (signal: AbortSignal) => Promise<AccountInfo | undefined>,
   signal: AbortSignal,
-): Promise<Who | undefined> {
+): Promise<SubscriptionAccount | undefined> {
   try {
     return signedInAs(await account(signal));
   } catch (error) {

@@ -14,7 +14,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { API_ID, PROVIDER_ID, PROVIDER_NAME, baselineModels, discoveredModels, rehome, thinkingFor, type SubscriptionModel, type Thinking } from "./models.js";
-import { loadQuery, probe, subscriptionEnv, type AgentQuery, type QueryFunction } from "./sdk.js";
+import { credentialScopeKey, loadQuery, probe, subscriptionEnv, type AgentQuery, type QueryFunction } from "./sdk.js";
 import { claudeCodeLogin } from "./login.js";
 import { lookupResume, type SessionReader, type SessionStore } from "./resume.js";
 import { AgentSession, type SessionHost } from "./session.js";
@@ -36,6 +36,8 @@ export interface SubscriptionOptions {
   resume?: { store: SessionStore; read(): Promise<SessionReader> };
   /** Names of every tool Pi has registered, including ones not active now. */
   knownTools?(): readonly string[];
+  /** Called whenever Claude Code reports a plan rate-limit event. */
+  onRateLimit?(info: SDKRateLimitInfo): void;
 }
 
 /** Conversations beyond this are closed, least recently used first. */
@@ -107,9 +109,12 @@ export class ClaudeSubscription {
   ): AssistantMessageEventStream {
     const transcript = readTranscript(context, simple.toolChoice !== "none");
     const thinking = thinkingFor(model, simple);
+    const cwd = this.options.cwd?.() ?? process.cwd();
+    const env = this.env(request?.env);
+    const scopeKey = `${credentialScopeKey(env)}:${cwd}:${request?.sessionId ?? ""}`;
     this.sweep();
     for (const session of this.sessions) {
-      const fresh = session.continues(transcript, thinking);
+      const fresh = session.continues(transcript, thinking, scopeKey);
       if (fresh) return session.respond(model, transcript, fresh, false, thinking, request);
     }
     const { epoch } = this;
@@ -120,18 +125,18 @@ export class ClaudeSubscription {
       if (epoch !== this.epoch) return ended(model, "error", "The Pi session ended before this request started.");
       /** Claude Code reports totals for the whole process; this is what earlier turns already counted. */
       let counted: Record<string, ModelUsage> | undefined = {};
-      const cwd = this.options.cwd?.() ?? process.cwd();
       const { resume } = this.options;
       let session: AgentSession | undefined;
       const host: SessionHost = {
         query,
-        env: this.env(request?.env),
+        env,
         cwd,
+        sessionScope: request?.sessionId,
         onAccount: account => {
           this.account = account;
         },
         onRateLimit: info => {
-          this.rateLimit = info;
+          this.noteRateLimit(info);
         },
         onResult: result => {
           this.count(result, counted);
@@ -223,9 +228,10 @@ export class ClaudeSubscription {
     this.runs.set(result.session_id, result.modelUsage ?? before);
   }
 
-  /** Take a plan-limit notice from such a process. */
+  /** Take a plan-limit notice from any Claude Code process. */
   noteRateLimit(info: SDKRateLimitInfo): void {
     this.rateLimit = info;
+    this.options.onRateLimit?.(info);
   }
 
   /**
@@ -272,9 +278,9 @@ export class ClaudeSubscription {
     }
     for (const [withTools, limit] of [[true, MAX_SESSIONS], [false, MAX_WITHOUT_TOOLS]] as const) {
       const kind = [...this.sessions].filter(session => session.hasTools === withTools);
-      // Waiting conversations go before ones in the middle of a tool call.
-      const spare = kind.filter(session => !session.busy)
-        .sort((a, b) => Number(a.awaitingTools) - Number(b.awaitingTools) || a.lastUsed - b.lastUsed);
+      // Never evict a session that is answering or waiting on a tool Pi is running.
+      const spare = kind.filter(session => !session.busy && !session.awaitingTools)
+        .sort((a, b) => a.lastUsed - b.lastUsed);
       for (let over = kind.length - limit; over > 0 && spare.length; over--) this.drop(spare.shift()!);
     }
     if (!this.sessions.size) {
@@ -297,8 +303,13 @@ export class ClaudeSubscription {
   }
 
   /** Start Claude Code without sending a prompt; its handshake names the account and models. */
-  private async handshake<T>(signal: AbortSignal | undefined, use: (query: AgentQuery) => Promise<T>): Promise<T> {
-    return probe(await this.query, { cwd: this.options.cwd?.() ?? process.cwd(), env: this.env(), signal }, use);
+  private async handshake<T>(
+    signal: AbortSignal | undefined,
+    use: (query: AgentQuery) => Promise<T>,
+    scoped?: Record<string, string>,
+    cwd?: string,
+  ): Promise<T> {
+    return probe(await this.query, { cwd: cwd ?? this.options.cwd?.() ?? process.cwd(), env: this.env(scoped), signal }, use);
   }
 
   /**
@@ -306,7 +317,7 @@ export class ClaudeSubscription {
    * per-model limits), both from one process. The plan is undefined when Claude Code cannot say:
    * that call is unstable upstream and never fails a caller.
    */
-  async status(signal?: AbortSignal): Promise<{ account: AccountInfo; plan: unknown }> {
+  async status(signal?: AbortSignal, scoped?: Record<string, string>, cwd?: string): Promise<{ account: AccountInfo; plan: unknown }> {
     return this.handshake(signal, async query => {
       const { account } = await query.initializationResult();
       this.account = account;
@@ -315,7 +326,7 @@ export class ClaudeSubscription {
       } catch {
         return { account, plan: undefined };
       }
-    });
+    }, scoped, cwd);
   }
 
   private async refreshModels(context: RefreshModelsContext): Promise<void> {
@@ -325,9 +336,20 @@ export class ClaudeSubscription {
       for (const model of context.stored.models) {
         if (model.provider !== PROVIDER_ID || !isModelType(model, "chat")) continue;
         const match = known.get(model.id);
-        // Capabilities follow the installed Pi wherever it knows the model; the limits stay
-        // the ones Claude Code reported, which can be smaller than the API's.
-        restored.push(match ? { ...match, contextWindow: model.contextWindow, maxTokens: model.maxTokens } : rehome(model));
+        // Capabilities follow the installed Pi wherever it knows the model; limits and narrowed
+        // effort maps stay as Claude Code reported them for this account.
+        if (match) {
+          let thinkingLevelMap = match.thinkingLevelMap;
+          if (match.thinkingLevelMap && model.thinkingLevelMap) {
+            thinkingLevelMap = { ...match.thinkingLevelMap };
+            for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) {
+              if (model.thinkingLevelMap[level] === null) thinkingLevelMap[level] = null;
+            }
+          }
+          restored.push({ ...match, ...(thinkingLevelMap ? { thinkingLevelMap } : {}), contextWindow: model.contextWindow, maxTokens: model.maxTokens });
+        } else {
+          restored.push(rehome(model));
+        }
       }
       if (restored.length && !(await context.publish({ update: () => { this.models = restored; } }))) return;
     }
@@ -336,6 +358,7 @@ export class ClaudeSubscription {
     // The SDK decides which models Claude Code can report, so an upgrade can reveal new ones.
     const sameSdk = context.stored?.etag === this.options.sdkVersion;
     if (!context.force && sameSdk && checkedAt !== undefined && Date.now() - checkedAt < CATALOG_MAX_AGE_MS) return;
+    const scoped = context.credential?.type === "api_key" ? context.credential.env : undefined;
     const models = await this.handshake(context.signal, async query => {
       const { account, models: reported } = await query.initializationResult();
       this.account = account;
@@ -347,7 +370,7 @@ export class ClaudeSubscription {
         if (window > 0) model.contextWindow = window;
       }
       return discovered;
-    });
+    }, scoped);
     if (!models.length || context.signal.aborted) return;
     await context.publish({ persist: { models, checkedAt: Date.now(), etag: this.options.sdkVersion }, update: () => { this.models = models; } });
   }
