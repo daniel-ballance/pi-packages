@@ -16,6 +16,7 @@ export default function askUser(pi: ExtensionAPI) {
     description: "Ask the human a product or preference question that no experiment can settle, with choices or free text. Without an interactive UI, apply the default you state and say so.",
     promptSnippet: "ask_user asks the human only for product or preference calls. Otherwise decide and report.",
     exposure: "model-only",
+    executionMode: "sequential",
     parameters: Type.Object({
       question: Type.String({ minLength: 1, maxLength: 2000 }),
       options: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 12, description: "Choices. Omit for a free-text answer." })),

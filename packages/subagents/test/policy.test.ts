@@ -506,3 +506,20 @@ test("config snapshot changes only after reload, availability is rechecked every
     assert.equal(p.catalog().models.length, 0);
   } finally { f.cleanup(); }
 });
+
+test("a trusted parent does not override an explicit trust denial saved for a child subdirectory", async () => {
+  const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
+  const f = fixture();
+  try {
+    const denied = join(f.cwd, "untrusted-sub");
+    mkdirSync(denied, { recursive: true });
+    new ProjectTrustStore(f.environment.agentDir).set(denied, false);
+    f.put(f.global, { version: 1, models: TEST_MODELS, tools: ["read"], workingDirectories: ["."] });
+    const policy = new SubagentPolicy(f.environment);
+    const compiledParent = policy.compile(f.cwd, { model: "openai-codex/gpt-6-luna:medium", tools: ["read"] });
+    assert.ok(compiledParent.cliArgs?.includes("--approve"));
+    const compiledDenied = policy.compile(denied, { model: "openai-codex/gpt-6-luna:medium", tools: ["read"] });
+    assert.ok(compiledDenied.cliArgs?.includes("--no-approve"), "closer saved denial must not be overridden by parent trust");
+    assert.ok(!compiledDenied.cliArgs?.includes("--approve"));
+  } finally { f.cleanup(); }
+});

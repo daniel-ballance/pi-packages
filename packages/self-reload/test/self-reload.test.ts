@@ -25,7 +25,7 @@ function runtime(sessionId = "session-1", activeTools = ["self_reload"]) {
     sendMessage: (...args: unknown[]) => { check(); messages.push(args); },
     sendUserMessage: (...args: unknown[]) => { check(); userMessages.push(args); },
   } as unknown as ExtensionAPI;
-  const ctx = { mode: "rpc", tools: [], executeTool: async () => { throw new Error("No nested tools in this fixture"); }, sessionManager: { getSessionId: () => sessionId }, ui: {
+  const ctx = { mode: "rpc", hasUI: true, tools: [], executeTool: async () => { throw new Error("No nested tools in this fixture"); }, sessionManager: { getSessionId: () => sessionId }, ui: {
     setStatus: (...args: unknown[]) => { check(); statuses.push(args); },
     notify: (...args: unknown[]) => { check(); notices.push(args); },
   } } as unknown as ToolContext;
@@ -41,17 +41,24 @@ async function invoke(r: ReturnType<typeof runtime>, continuation = "Check the u
   return r.tools.get("self_reload")!.execute("call-1", { continuation }, undefined, undefined, { ...r.ctx, mode } as ToolContext);
 }
 
-test("tool dispatches command explicitly, returns queued and ends the run", async () => {
+test("tool records request as model-only, dispatches only on non-aborted agent_settled, and discards on abort", async () => {
   const r = runtime();
   try {
+    assert.equal(r.tools.get("self_reload")!.exposure, "model-only");
     const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as Theme;
     assert.equal(r.tools.get("self_reload")!.renderCall!({ continuation: "Verify the new version." }, theme, { argsComplete: true } as never).render(120)[0].trimEnd(), "self reload Verify the new version.");
     const result = await invoke(r);
     assert.equal(result.terminate, true);
     assert.deepEqual(result.details, { status: "queued", reason: undefined, expectedTools: [] });
-    assert.match(r.userMessages[0][0] as string, /^\/self-reload request:/);
-    assert.deepEqual(r.userMessages[0][1], { deliverAs: "followUp", expandPromptTemplates: true });
+    assert.equal(r.userMessages.length, 0, "does not dispatch before agent_settled");
     await assert.rejects(invoke(r), /already pending/);
+    r.hooks.get("agent_settled")!({ type: "agent_settled", aborted: true }, r.ctx);
+    assert.equal(r.userMessages.length, 0, "aborted run discards queued reload");
+    await invoke(r);
+    r.hooks.get("agent_settled")!({ type: "agent_settled", aborted: false }, r.ctx);
+    assert.equal(r.userMessages.length, 1);
+    assert.match(r.userMessages[0][0] as string, /^\/self-reload request:/);
+    assert.deepEqual(r.userMessages[0][1], { expandPromptTemplates: true });
     assert.equal(r.messages.length, 0);
   } finally { r.close(); }
 });
@@ -134,6 +141,7 @@ test("reason and expected tools survive handoff; availability is not behavior ve
     await old.tools.get("self_reload")!.execute("call", {
       continuation: "Exercise the renderer.", reason: "Activate the renderer", expectedTools: ["self_reload", "missing", "missing"],
     }, undefined, undefined, old.ctx);
+    old.hooks.get("agent_settled")!({ type: "agent_settled", aborted: false }, old.ctx);
     const args = (old.userMessages[0][0] as string).slice("/self-reload ".length);
     await old.commands.get("self-reload")!.handler(args, {
       ...old.ctx, waitForIdle: async () => {}, reload: async () => { old.close(); fresh = runtime(); },
@@ -186,6 +194,7 @@ test("TUI delegates reload progress to Pi without losing process warnings", asyn
       if (fromTool) {
         const result = await invoke(old, "Verify", "tui");
         assert.match((result.content[0] as { text: string }).text, /extension-owned processes may stop/);
+        old.hooks.get("agent_settled")!({ type: "agent_settled", aborted: false }, old.ctx);
         args = (old.userMessages[0][0] as string).slice("/self-reload ".length);
       }
       await old.commands.get("self-reload")!.handler(args, {

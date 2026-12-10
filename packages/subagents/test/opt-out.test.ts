@@ -60,3 +60,26 @@ for (const mode of ["print", "json"]) test(`${mode} mode exposes no native tools
   assert.deepEqual(tools, []);
   assert.deepEqual(commands, []);
 }));
+
+test("T3 composer command-discovery probe does not advertise native subagents commands or skills", () => asHost("cli", () => {
+  const prevHome = process.env.T3CODE_HOME;
+  const prevArgv = process.argv;
+  process.env.T3CODE_HOME = "/tmp/t3-home";
+  process.argv = ["node", "pi", "--mode", "rpc", "--no-session", "--offline"];
+  try {
+    const hooks = new Map<string, Function[]>();
+    const tools: unknown[] = [], commands: string[] = [];
+    subagents({
+      registerFlag() {}, getFlag() { return false; },
+      on(name: string, handler: Function) { hooks.set(name, [...hooks.get(name) ?? [], handler]); },
+      registerTool(tool: unknown) { tools.push(tool); },
+      registerCommand(name: string) { commands.push(name); },
+    } as unknown as ExtensionAPI);
+    assert.deepEqual(tools, []);
+    assert.deepEqual(commands, []);
+    assert.deepEqual([...hooks.keys()], []);
+  } finally {
+    if (prevHome === undefined) delete process.env.T3CODE_HOME; else process.env.T3CODE_HOME = prevHome;
+    process.argv = prevArgv;
+  }
+}));

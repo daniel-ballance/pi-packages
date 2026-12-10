@@ -256,7 +256,7 @@ export function subagentRenderers(action: Action, names?: NameLookup): Required<
           lines.push("", theme.fg("dim", "full result"));
           lines.push(...wrapTextWithAnsi(plain(raw), width).map(line => theme.fg("dim", line)));
         } else if (!isPartial) {
-          const key = keyText("app.tools.expand");
+          const key = typeof context?.keyText === "function" ? context.keyText("app.tools.expand") : keyText("app.tools.expand");
           lines.push(theme.fg("dim", `↳ ${key ? `${key} · ` : ""}expand for details`));
         }
         return lines;

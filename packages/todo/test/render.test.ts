@@ -47,4 +47,8 @@ test("an expanded call shows the whole list in number order, with notes", () => 
   ]);
   const wrapped = resultLines(list(["pending"], () => "word ".repeat(12).trim()), 30, plain);
   assert.deepEqual(wrapped.slice(1), [" ○ 1. word word word", "      word word word word word", "      word word word word"], "wrapped text stays under the item");
+  for (const width of [1, 3, 6]) {
+    const narrow = resultLines(list(["pending", "done"]), width, plain);
+    assert.ok(narrow.every(line => visibleWidth(line) <= width), `every line fits width ${width}`);
+  }
 });

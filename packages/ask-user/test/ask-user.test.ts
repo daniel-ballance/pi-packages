@@ -27,6 +27,7 @@ const text = (result: { content: { text: string }[] }) => result.content.map(par
 test("ask_user asks through the UI, and without one says to apply the stated default", async () => {
   const h = harness({ answers: ["beta", "Other (type an answer)", "gamma", undefined] });
   assert.equal(h.tools.get("ask_user").exposure, "model-only");
+  assert.equal(h.tools.get("ask_user").executionMode, "sequential");
   assert.match(text(await h.call({ question: "Which?", options: ["alpha", "beta"] })), /The human chose: beta/);
   assert.match(text(await h.call({ question: "Which?", options: ["alpha"], allowOther: true })), /The human answered: gamma/);
   assert.match(text(await h.call({ question: "Name?", default: "x" })), /dismissed.*apply your default \(x\)/is);

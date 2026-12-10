@@ -154,4 +154,35 @@ test('large Unicode results have a recoverable bounded preview without private m
     assert.deepEqual(recovered.content, raw.content);
     assert.equal(recovered._meta, undefined);
   } finally { await rm(join(result.details.fullOutput, '..'), { recursive: true, force: true }); }
+
+  // Unwritable temp directory preserves preview and reports fullOutputError instead of failing.
+  const degraded = await present(raw, '/nonexistent-computer-use-tmp-dir');
+  assert.equal(degraded.details.fullOutput, undefined);
+  assert.ok(degraded.details.fullOutputError);
+  assert.ok(degraded.structuredContent && typeof degraded.structuredContent === 'object');
+  assert.equal((degraded.structuredContent as any).fullOutputError, degraded.details.fullOutputError);
+});
+
+test('launcher exiting on its own cleans up a helper child still holding stdout open', async () => {
+  const { RuntimeTransport } = await import('../extensions/computer-use/src/transport.js');
+  const directory = await mkdtemp(join(tmpdir(), 'pi-computer-orphan-'));
+  const helperPidFile = join(directory, 'helper.pid');
+  try {
+    let closed = false;
+    const script = [
+      'const { spawn } = require("node:child_process");',
+      'const { writeFileSync } = require("node:fs");',
+      'const helper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });',
+      'writeFileSync(process.argv[1], String(helper.pid));',
+      'setTimeout(() => process.exit(0), 30);',
+    ].join('');
+    const transport = new RuntimeTransport({ command: process.execPath, args: ['-e', script, helperPidFile], env: {}, cwd: directory });
+    transport.onclose = () => { closed = true; };
+    await transport.start();
+    const helperPid = Number(await waitFile(helperPidFile));
+    await stopped(helperPid);
+    assert.equal(closed, true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { truncateHead, type ExtensionAPI, type ExtensionContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { registerHostAware } from "./src/host.js";
@@ -25,6 +25,7 @@ const itemSchema = Type.Object({
 const outputSchema = Type.Object({
   items: Type.Array(itemSchema),
   counts: Type.Object({ pending: Type.Integer(), in_progress: Type.Integer(), done: Type.Integer(), skipped: Type.Integer() }),
+  error: Type.Optional(Type.String({ description: "Present when the operation was rejected; items and counts remain unchanged." })),
 });
 
 /** Turns without a todo call, while items are open, before a reminder. */
@@ -55,18 +56,28 @@ export default function todo(pi: ExtensionAPI) {
     ctx.ui.setWidget(ENTRY, shown.items.some(isOpen) ? (_tui, theme) => ({ render: width => widgetLines(shown, width, theme), invalidate() {} }) : undefined);
   };
 
-  const result = (op: Operation["op"] | "error", change: string) => ({
-    content: [{ type: "text" as const, text: [change, formatList(list, op === "add" || op === "update" || op === "remove")].filter(Boolean).join("\n") }],
-    structuredContent: { items: list.items.map(item => ({ ...item })), counts: counts(list) },
-    details: { items: list.items },
-    ...(op === "error" ? { isError: true } : {}),
-  });
+  const result = (op: Operation["op"] | "error", change: string) => {
+    const rawText = [change, formatList(list, op === "add" || op === "update" || op === "remove")].filter(Boolean).join("\n");
+    const bounded = truncateHead(rawText, { maxBytes: 30_000, maxLines: 500 });
+    const text = bounded.truncated ? `${bounded.content}\n[Truncated; structuredContent holds all ${list.items.length} items.]` : rawText;
+    return {
+      content: [{ type: "text" as const, text }],
+      structuredContent: {
+        items: list.items.map(item => ({ ...item })),
+        counts: counts(list),
+        ...(op === "error" ? { error: change } : {}),
+      },
+      details: { items: list.items },
+      ...(op === "error" ? { isError: true } : {}),
+    };
+  };
 
   const tool: ToolDefinition<typeof parameters> = {
     name: "todo",
     label: "Todo",
     description: "Track the current task’s steps. Mark finished work done and intentionally omitted steps skipped.",
     promptSnippet: "track the current task's steps (set, add, update, remove, get); skip a step you won't do, with a reason",
+    executionMode: "sequential",
     parameters,
     outputSchema,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -90,18 +101,19 @@ export default function todo(pi: ExtensionAPI) {
     },
     // In the TUI a call is one line, like other tools; the widget shows the list and
     // expanding the call shows all items, including resolved rows omitted from the text.
-    renderResult(output, { expanded, isPartial }, theme) {
+    renderResult(output, { expanded, isPartial }, theme, context) {
       if (isPartial) return new Text(theme.fg("muted", "updating…"), 0, 0);
+      const isError = context?.isError ?? output.isError;
       const text = output.content.map(part => part.type === "text" ? part.text : "").join("\n");
       const [change = ""] = text.split("\n");
       const items = (output.details as { items?: Item[] } | undefined)?.items ?? [];
       if (expanded) {
-        const first = output.isError ? theme.fg("error", change) : theme.fg("muted", change);
+        const first = isError ? theme.fg("error", change) : theme.fg("muted", change);
         return { render: (width: number) => [...wrapTextWithAnsi(first, width), ...items.length ? resultLines({ items }, width, theme) : []], invalidate() {} };
       }
       const resolved = items.filter(item => item.state === "done" || item.state === "skipped").length;
       const summary = items.length ? ` · ${resolved}/${items.length} resolved` : "";
-      return new Text(output.isError ? theme.fg("error", change) : theme.fg("muted", `${change}${summary}`), 0, 0);
+      return new Text(isError ? theme.fg("error", change) : theme.fg("muted", `${change}${summary}`), 0, 0);
     },
   };
   const host = registerHostAware(pi, tool, { duplicatesT3: false });

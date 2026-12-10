@@ -48,14 +48,20 @@ test('tools are normal direct registrations and clean up on session lifecycle ch
   for (const tool of f.tools.values()) {
     assert.equal((tool as unknown as { exposure?: string }).exposure, undefined);
     assert.equal((tool as unknown as { namespace?: unknown }).namespace, undefined);
+    assert.equal((tool as unknown as { executionMode?: string }).executionMode, 'sequential');
   }
+  assert.ok((f.tools.get('computer_use') as unknown as { outputSchema?: unknown }).outputSchema);
   assert.equal(session.connected, false);
   await f.commands.get('computer-use')!.handler('', f.ctx);
   assert.match(f.notices[0], /ready/);
   for (const hook of ['session_start', 'session_tree', 'session_shutdown']) await f.hooks.get(hook)!({}, f.ctx);
   assert.equal(closes, 3);
+  await f.hooks.get('agent_settled')!({ type: 'agent_settled', aborted: false }, f.ctx);
+  assert.equal(closes, 3, 'non-aborted settlement keeps session alive');
+  await f.hooks.get('agent_settled')!({ type: 'agent_settled', aborted: true }, f.ctx);
+  assert.equal(closes, 4, 'aborted settlement clears runtime and session app consent');
   await f.tools.get('computer_use_reset')!.execute('reset', {}, undefined, undefined, f.ctx as unknown as Parameters<Tool['execute']>[4]);
-  assert.equal(closes, 4);
+  assert.equal(closes, 5);
 });
 
 test('remote status and tools work with and without a UI without connecting during registration', async () => {

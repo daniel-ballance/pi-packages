@@ -47,6 +47,9 @@ export class RuntimeTransport implements Transport {
     });
     child.stdin.on('error', error => { if (!this.closed) this.onerror?.(error); });
     child.stdout.on('error', error => { if (!this.closed) this.onerror?.(error); });
+    // Trigger process-group teardown on launcher exit too, so helper children
+    // holding stdout/stderr open do not outlive an exited launcher.
+    child.once('exit', () => { void this.close(); });
     child.on('close', () => { void this.close(); });
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve);
