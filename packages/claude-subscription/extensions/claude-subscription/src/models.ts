@@ -41,43 +41,76 @@ export function baselineModels(): SubscriptionModel[] {
   return getBuiltinModels("anthropic").map(rehome);
 }
 
+/** Narrow a model's thinkingLevelMap to efforts Claude Code explicitly reported for it. */
+export function reconcileThinkingLevelMap(
+  base: SubscriptionModel["thinkingLevelMap"],
+  reportedEfforts: readonly EffortLevel[],
+): SubscriptionModel["thinkingLevelMap"] {
+  if (!reportedEfforts.length) return base;
+  const supported = new Set(reportedEfforts);
+  const pick = (effort: EffortLevel): EffortLevel | null => supported.has(effort) ? effort : null;
+  if (!base) {
+    return {
+      off: null, minimal: null,
+      low: pick("low"), medium: pick("medium"), high: pick("high"), xhigh: pick("xhigh"), max: pick("max"),
+    };
+  }
+  const map: NonNullable<SubscriptionModel["thinkingLevelMap"]> = { ...base };
+  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) {
+    const mapped = map[level];
+    if (isEffort(mapped) && !supported.has(mapped)) map[level] = null;
+  }
+  return map;
+}
+
 /**
  * Models the signed-in account offers, as reported by Claude Code. Pi's catalog supplies
  * the metadata for models it knows; a model newer than the installed Pi gets conservative limits.
+ * Multiple rows (such as "default" and "opus") that resolve to the same canonical model id are
+ * merged so a generic alias never masks explicit capability metadata from a specific row.
  */
 export function discoveredModels(reported: readonly ModelInfo[], baseline: readonly SubscriptionModel[]): SubscriptionModel[] {
   const known = new Map(baseline.map(model => [model.id, model]));
-  const models = new Map<string, SubscriptionModel>();
+  const grouped = new Map<string, ModelInfo[]>();
   for (const info of reported) {
     // Aliases such as "opus" resolve to a concrete id; the bare "default" row repeats one of them.
     const id = info.resolvedModel ?? info.value;
-    if (!id.startsWith("claude-") || models.has(id)) continue;
+    if (!id.startsWith("claude-")) continue;
+    const rows = grouped.get(id);
+    if (rows) rows.push(info);
+    else grouped.set(id, [info]);
+  }
+  const models: SubscriptionModel[] = [];
+  for (const [id, rows] of grouped) {
+    // Prefer a specific alias/id row over a generic "default" row for displayName and capabilities.
+    const primary = rows.find(row => row.value !== "default" && (row.supportedEffortLevels?.length || row.supportsAdaptiveThinking !== undefined))
+      ?? rows.find(row => row.value !== "default")
+      ?? rows[0];
+    const reportedEfforts = [...new Set(rows.flatMap(row => row.supportedEffortLevels ?? []).filter(isEffort))];
+    const adaptive = rows.some(row => row.supportsAdaptiveThinking === true);
     const match = known.get(id);
     if (match) {
       // A copy: the caller corrects its limits, and the baseline stays as Pi ships it.
-      models.set(id, { ...match });
+      const thinkingLevelMap = reconcileThinkingLevelMap(match.thinkingLevelMap, reportedEfforts);
+      models.push({ ...match, ...(thinkingLevelMap ? { thinkingLevelMap } : {}) });
       continue;
     }
-    const levels = info.supportedEffortLevels ?? [];
-    const level = (effort: EffortLevel): EffortLevel | null => levels.includes(effort) ? effort : null;
-    models.set(id, {
+    models.push({
       id,
-      name: info.displayName.startsWith("Claude") ? info.displayName : `Claude ${info.displayName}`,
+      name: primary.displayName.startsWith("Claude") ? primary.displayName : `Claude ${primary.displayName}`,
       api: API_ID,
       provider: PROVIDER_ID,
       baseUrl: "",
-      reasoning: levels.length > 0 || info.supportsAdaptiveThinking === true,
+      reasoning: reportedEfforts.length > 0 || adaptive,
       // A model that reports effort levels takes adaptive thinking, which cannot be switched off.
-      thinkingLevelMap: levels.length > 0
-        ? { off: null, minimal: null, low: level("low"), medium: level("medium"), high: level("high"), xhigh: level("xhigh"), max: level("max") }
-        : undefined,
+      thinkingLevelMap: reportedEfforts.length > 0 ? reconcileThinkingLevelMap(undefined, reportedEfforts) : undefined,
       input: ["text", "image"],
       cost: UNKNOWN_COST,
       contextWindow: 200_000,
       maxTokens: 32_000,
     });
   }
-  return [...models.values()];
+  return models;
 }
 
 export interface Thinking {

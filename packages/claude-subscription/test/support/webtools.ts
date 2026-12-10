@@ -1,4 +1,4 @@
-import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AccountInfo, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentQuery, QueryFunction } from "../../extensions/claude-subscription/src/sdk.js";
 
 export function frame(value: object): SDKMessage {
@@ -10,7 +10,11 @@ export type WebScript = (process: WebProcess) => AsyncGenerator<SDKMessage>;
 export class WebProcess {
   closed = false;
   reads = 0;
-  constructor(readonly options: Options, readonly prompt: AsyncIterable<SDKUserMessage>, private readonly script: WebScript) {}
+  account: AccountInfo = { subscriptionType: "Claude Max", apiProvider: "firstParty" };
+  constructor(readonly options: Options, readonly prompt: AsyncIterable<SDKUserMessage>, private readonly script: WebScript, account?: AccountInfo) {
+    if (account) this.account = account;
+  }
+  async initializationResult() { return { account: this.account }; }
   close(): void { this.closed = true; }
   [Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
     const iterator = this.script(this);
@@ -23,10 +27,10 @@ export class WebProcess {
   }
 }
 
-export function scriptedQuery(script: WebScript) {
+export function scriptedQuery(script: WebScript, account?: AccountInfo) {
   const processes: WebProcess[] = [];
   const query: QueryFunction = ({ options, prompt }) => {
-    const process = new WebProcess(options, prompt, script);
+    const process = new WebProcess(options, prompt, script, account);
     processes.push(process);
     return process as unknown as AgentQuery;
   };

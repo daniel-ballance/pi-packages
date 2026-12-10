@@ -47,7 +47,7 @@ model newer than Pi's catalog has no known price and counts as `$0`.
 
 ## Requirements
 
-- Pi 1.3.0 or newer, Node.js 22+.
+- Pi 1.6.0 or newer (tested on Pi 1.9.0), Node.js 22.19+.
 - A Claude subscription.
 
 ## Install

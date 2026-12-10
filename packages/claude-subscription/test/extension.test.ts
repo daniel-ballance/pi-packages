@@ -31,7 +31,7 @@ test("the extension registers one native provider, a status command and shutdown
   assert.ok(providers[0].getModels().every(model => model.provider === "claude" && model.api === "claude-agent-sdk"));
   assert.ok(providers[0].getModels().some(model => model.cost.input > 0), "turns are priced as the API prices them");
   assert.deepEqual(commands, ["claude-subscription"]);
-  assert.deepEqual(events, ["session_shutdown"]);
+  assert.deepEqual(events, ["session_start", "session_shutdown"]);
 });
 
 test("the provider does not register prompt or context rewriting hooks", () => {
@@ -190,4 +190,34 @@ test("the extras are offered only when the user's settings ask for them", t => {
   assert.deepEqual(harness(t, { webTools: true }).tools, ["claude_web_search", "claude_web_fetch"]);
   assert.deepEqual(harness(t, { claudeCode: true }).tools, ["claude_code"]);
   assert.deepEqual(harness(t, {}).tools, []);
+});
+
+test("session_start tracks cwd, command resolves scoped auth, and rate-limit warnings notify once without touching footer status", async t => {
+  const seen: { scoped?: Record<string, string>; cwd?: string } = {};
+  const warnings: string[] = [];
+  let instance: ClaudeSubscription | undefined;
+  t.mock.method(ClaudeSubscription.prototype, "status", async function(this: ClaudeSubscription, _signal?: AbortSignal, scoped?: Record<string, string>, cwd?: string) {
+    instance = this;
+    seen.scoped = scoped;
+    seen.cwd = cwd;
+    return { account: { subscriptionType: "Claude Max" }, plan: planReport };
+  });
+  const h = harness(t);
+  (h.ctx as any).cwd = "/project/work";
+  (h.ctx as any).modelRegistry = { getProviderAuth: async () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: "stored-tok" } }) };
+  const origNotify = h.ctx.ui.notify;
+  h.ctx.ui.notify = (msg: string, type: string) => {
+    if (type === "warning") warnings.push(msg);
+    else origNotify(msg, type);
+  };
+  await h.fire("session_start");
+  await h.command();
+  assert.deepEqual(seen, { scoped: { CLAUDE_CODE_OAUTH_TOKEN: "stored-tok" }, cwd: "/project/work" });
+
+  // Deduplicated rate-limit warning notification without touching footer status.
+  instance!.noteRateLimit({ status: "allowed_warning", rateLimitType: "five_hour", resetsAt: 1791942000 } as any);
+  instance!.noteRateLimit({ status: "allowed_warning", rateLimitType: "five_hour", resetsAt: 1791942000 } as any);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /5-hour|five hour/i);
+  assert.deepEqual(h.statuses, []);
 });

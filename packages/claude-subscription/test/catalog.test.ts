@@ -218,3 +218,36 @@ test("two Pi tools never share a name on the wire, and long names are kept withi
   assert.equal(after.get("read.file"), "read_file", "the name the model has been using stays with its tool");
   assert.match(after.get("read_file") ?? "", /^read_file_[0-9a-f]{8}$/);
 });
+
+test("refreshModels passes stored provider-scoped credential env to the handshake probe", async () => {
+  const { query, spawned } = fakeQuery(reported);
+  const subscription = new ClaudeSubscription({ version: "0.0.0-test", query, env: {} });
+  const context = refresh({ credential: { type: "api_key", env: { CLAUDE_CODE_OAUTH_TOKEN: "scoped-token" } } });
+  await subscription.provider.refreshModels?.(context);
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].options.env?.CLAUDE_CODE_OAUTH_TOKEN, "scoped-token");
+});
+
+test("discoveredModels merges alias rows and respects restricted SDK effort levels", async () => {
+  const baseline = baselineModels();
+  const models = discoveredModels([
+    { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default", description: "" },
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", description: "", supportedEffortLevels: ["low", "medium"] },
+  ], baseline);
+  assert.equal(models.length, 1);
+  assert.equal(models[0].thinkingLevelMap?.low, "low");
+  assert.equal(models[0].thinkingLevelMap?.medium, "medium");
+  assert.equal(models[0].thinkingLevelMap?.high, null);
+  assert.equal(models[0].thinkingLevelMap?.xhigh, null);
+  assert.equal(models[0].thinkingLevelMap?.max, null);
+
+  // Cached restore keeps narrowed effort restrictions.
+  const { query } = fakeQuery();
+  const subscription = new ClaudeSubscription({ version: "0.0.0-test", sdkVersion: "0.3.337", query, env: {} });
+  const stored: ModelsStoreEntry = { models, checkedAt: Date.now(), etag: "0.3.337" };
+  await subscription.provider.refreshModels?.(refresh({ allowNetwork: false, stored }));
+  const restored = subscription.provider.getModels().find(m => m.id === "claude-opus-5-5");
+  assert.equal(restored?.thinkingLevelMap?.high, null);
+  assert.equal(restored?.thinkingLevelMap?.max, null);
+  assert.equal(restored?.thinkingLevelMap?.low, "low");
+});

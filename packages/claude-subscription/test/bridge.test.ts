@@ -963,3 +963,141 @@ test("a resumed session counts on from the totals kept with it, and takes the mo
   const model = second.subscription.provider.getModels().find(candidate => candidate.id === "claude-opus-5-5")!;
   assert.deepEqual([model.contextWindow, model.maxTokens], [200_000, 32_000]);
 });
+
+test("a managed gateway or API key account is refused even when subscriptionType is populated", async t => {
+  const h = harness(t, async claude => {
+    claude.account = { subscriptionType: "enterprise", apiProvider: "gateway", email: "user@corp.invalid" };
+  }, async claude => {
+    claude.account = { subscriptionType: "max", apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" };
+  });
+  h.user("hello");
+  const gateway = await h.ask();
+  assert.equal(gateway.message.stopReason, "error");
+  assert.match(gateway.message.errorMessage ?? "", /using gateway/);
+  assert.deepEqual(h.spawned[0].received, []);
+
+  const apiKey = await h.ask();
+  assert.equal(apiKey.message.stopReason, "error");
+  assert.match(apiKey.message.errorMessage ?? "", /API key from ANTHROPIC_API_KEY/);
+  assert.deepEqual(h.spawned[1].received, []);
+});
+
+test("a warm session is not reused when provider-scoped token or Pi sessionId changes", async t => {
+  const h = harness(t, async claude => {
+    const first = await claude.user();
+    claude.text("msg_1", "from account A", { uuids: [first.uuid] });
+    claude.result([first.uuid]);
+  }, async claude => {
+    const first = await claude.user();
+    claude.text("msg_2", "from account B", { uuids: [first.uuid] });
+    claude.result([first.uuid]);
+  }, async claude => {
+    const first = await claude.user();
+    claude.text("msg_3", "from session 2", { uuids: [first.uuid] });
+    claude.result([first.uuid]);
+  });
+  h.user("first");
+  const a = await h.ask({ env: { CLAUDE_CODE_OAUTH_TOKEN: "token-a" }, sessionId: "pi-1" });
+  h.messages.push(a.message);
+  h.user("second");
+  const b = await h.ask({ env: { CLAUDE_CODE_OAUTH_TOKEN: "token-b" }, sessionId: "pi-1" });
+  assert.equal(h.spawned.length, 2, "changed credential must start a fresh Claude Code process");
+  assert.equal(h.spawned[0].options.env?.CLAUDE_CODE_OAUTH_TOKEN, "token-a");
+  assert.equal(h.spawned[1].options.env?.CLAUDE_CODE_OAUTH_TOKEN, "token-b");
+
+  h.messages.push(b.message);
+  h.user("third");
+  await h.ask({ env: { CLAUDE_CODE_OAUTH_TOKEN: "token-b" }, sessionId: "pi-2" });
+  assert.equal(h.spawned.length, 3, "changed Pi sessionId must not reuse another session's process");
+});
+
+test("malformed final tool-call JSON produces argumentsError instead of silently succeeding", async t => {
+  const h = harness(t, async claude => {
+    const first = await claude.user();
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "msg_bad", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 0 } } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_bad", name: "mcp__pi__read", input: {} } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"README.md"' } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_stop", index: 0 } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } });
+  });
+  h.user("read it");
+  const { message } = await h.ask();
+  const call = message.content.find(block => block.type === "toolCall");
+  assert.ok(call && call.type === "toolCall");
+  assert.ok(typeof call.argumentsError === "string" && call.argumentsError.length > 0, "truncated JSON must record argumentsError");
+});
+
+test("model_context_window_exceeded stop reason surfaces as a Pi-recognized overflow error", async t => {
+  const { isContextOverflow } = await import("@earendil-works/pi-ai");
+  const h = harness(t, async claude => {
+    const first = await claude.user();
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "msg_ovf", model: "claude-opus-5-5", usage: { input_tokens: 100, output_tokens: 0 } } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "model_context_window_exceeded" }, usage: { output_tokens: 1 } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } });
+    claude.result([first.uuid]);
+  });
+  h.user("too big");
+  const { message } = await h.ask();
+  assert.equal(message.stopReason, "error");
+  assert.equal(isContextOverflow(message), true, message.errorMessage ?? "");
+});
+
+test("multi-message SDK continuations sum billable token fields while keeping totalTokens as latest context occupancy", async t => {
+  const h = harness(t, async claude => {
+    const first = await claude.user();
+    // First API call inside Claude Code (e.g., unknown tool Claude Code answered itself).
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "msg_1", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_read_input_tokens: 40, cache_creation_input_tokens: 10, output_tokens: 0 } } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 20 } } });
+    claude.emit({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } });
+    // Second API call in the same Pi turn.
+    claude.text("msg_2", "done", { usage: { input_tokens: 120, cache_read_input_tokens: 50, cache_creation_input_tokens: 5, output_tokens: 30 } });
+    claude.result([first.uuid]);
+  });
+  h.user("go");
+  const { message } = await h.ask();
+  assert.equal(message.usage.input, 220);
+  assert.equal(message.usage.cacheRead, 90);
+  assert.equal(message.usage.cacheWrite, 15);
+  assert.equal(message.usage.output, 50);
+  assert.equal(message.usage.totalTokens, 120 + 50 + 5 + 30, "totalTokens reflects latest context window occupancy");
+});
+
+test("five paused awaiting-tools conversations are not evicted by the pool limit", async t => {
+  const scripts = Array.from({ length: 5 }, (_, i) => async (claude: any) => {
+    const user = await claude.user();
+    claude.toolUse(`msg_${i}`, [{ id: `toolu_${i}`, name: "mcp__pi__read", input: { path: `f${i}.ts` } }], [user.uuid]);
+    await new Promise(() => {});
+  });
+  const h = harness(t, ...scripts);
+  for (let i = 0; i < 5; i++) {
+    const model = h.subscription.provider.getModels().find(candidate => candidate.id === "claude-opus-5-5")!;
+    const msg = await h.subscription.provider.streamSimple(
+      model,
+      normalizeContext({ systemPrompt: SYSTEM, messages: [{ role: "user", content: `work ${i}`, timestamp: i + 1 }], tools: TOOLS }),
+      { sessionId: `pi-${i}` },
+    ).result();
+    assert.equal(msg.stopReason, "toolUse");
+  }
+  assert.equal(h.subscription.openSessions, 5);
+  assert.ok(h.spawned.every(claude => !claude.closed), "no paused tool-waiting session may be evicted");
+});
+
+test("structured startup_failure_reason and invalid_config_file surface clearly", async t => {
+  const h = harness(t, async claude => {
+    const first = await claude.user();
+    claude.result([first.uuid], {
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["Malformed settings"],
+      startup_failure_reason: "config_file_invalid",
+      invalid_config_file: { path: "/home/u/.claude.json", is_global: true, backup_searched: true, backup_path: "/home/u/.claude.json.bak" },
+    });
+  });
+  h.user("hi");
+  const { message } = await h.ask();
+  assert.equal(message.stopReason, "error");
+  assert.match(message.errorMessage ?? "", /config_file_invalid/);
+  assert.match(message.errorMessage ?? "", /\/home\/u\/\.claude\.json/);
+  assert.match(message.errorMessage ?? "", /backup: \/home\/u\/\.claude\.json\.bak/);
+});

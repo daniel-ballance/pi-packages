@@ -128,3 +128,17 @@ test("the report shows configuration and account problems alongside available us
   assert.match(report, /Fast mode: unavailable \(future reason\)/);
   assert.match(report, /Configuration \(\/agent\/claude-subscription.json\):\n  unknown setting "meter"/);
 });
+
+test("legacy windows display utilization_precise while deciding limit-reached from utilization", () => {
+  const blocked = readUsage({
+    rate_limits: {
+      five_hour: { utilization: 100, utilization_precise: 99.9, resets_at: "2026-10-14T01:40:00Z" },
+      seven_day: { utilization: 42, utilization_precise: 42.4, resets_at: "2026-10-20T23:00:00Z" },
+    },
+  });
+  assert.equal(blocked.limits[0].reached, true, "utilization 100 means reached even when utilization_precise is 99.9");
+  assert.equal(blocked.limits[1].reached, false);
+  const rendered = renderReport(blocked, details, iso);
+  assert.match(rendered, /5-hour: 99\.9% used · limit reached/);
+  assert.match(rendered, /Weekly \(all models\): 42\.4% used/);
+});

@@ -5,6 +5,8 @@ export interface UsageLimit {
   group: string;
   label: string;
   percent?: number;
+  /** One-decimal percentage for display when reported separately (SDK 0.3.337+). */
+  precisePercent?: number;
   resetsAt?: number;
   severity?: string;
   reached: boolean;
@@ -126,7 +128,9 @@ export function readUsage(report: unknown, event?: unknown): PlanUsage {
       const window = record(value);
       if (!("utilization" in window)) continue;
       const percent = number(window.utilization);
-      legacy.push({ kind, group: "", label: label(kind), percent, resetsAt: reset(window.resets_at), reached: (percent ?? 0) >= 100 });
+      const precisePercent = number(window.utilization_precise);
+      // To tell whether the limit is reached, use utilization: a blocked account can read just under 100 in utilization_precise.
+      legacy.push({ kind, group: "", label: label(kind), percent, precisePercent, resetsAt: reset(window.resets_at), reached: (percent ?? 0) >= 100 });
     }
     if (Array.isArray(rates.model_scoped)) {
       for (const value of rates.model_scoped) {
@@ -191,7 +195,10 @@ export function renderReport(usage: PlanUsage, details: ReportDetails, formatRes
       lines.push(`${heading.charAt(0).toUpperCase()}${heading.slice(1)}:`);
     }
     group = row.group;
-    lines.push(`${group ? "  " : ""}${row.label}: ${row.percent === undefined ? "usage unknown" : `${Math.round(row.percent)}% used`}${row.reached ? " · limit reached" : ""} · ${row.resetsAt === undefined ? "reset unknown" : `resets ${formatReset(row.resetsAt)}`}`);
+    const usedText = row.precisePercent !== undefined
+      ? `${Number.isInteger(row.precisePercent) ? row.precisePercent : row.precisePercent.toFixed(1)}% used`
+      : row.percent === undefined ? "usage unknown" : `${Math.round(row.percent)}% used`;
+    lines.push(`${group ? "  " : ""}${row.label}: ${usedText}${row.reached ? " · limit reached" : ""} · ${row.resetsAt === undefined ? "reset unknown" : `resets ${formatReset(row.resetsAt)}`}`);
   }
   if (usage.source === "event") lines.push("Limits from the last turn; full plan report unavailable.");
   lines.push(`Extra usage: ${usage.extraUsage === undefined ? "unknown" : usage.extraUsage ? "on" : "off"}${usage.extraUsageReason ? ` (${reason(usage.extraUsageReason)})` : ""}`);

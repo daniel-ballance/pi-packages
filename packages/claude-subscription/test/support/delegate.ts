@@ -62,6 +62,7 @@ export class Run {
 export interface Question {
   title: string;
   options: string[];
+  blockedKind?: string;
 }
 
 /** A Pi around the tool: the registration, a caller with a scripted dialog, and what the host heard. */
@@ -117,8 +118,8 @@ export function harness(t: TestContext, ...scripts: ((run: Run) => Promise<void>
       const ctx = {
         hasUI: caller.hasUI, cwd,
         ui: {
-          async select(title: string, options: string[]) {
-            questions.push({ title, options });
+          async select(title: string, options: string[], dialog?: { blockedKind?: string }) {
+            questions.push({ title, options, blockedKind: dialog?.blockedKind });
             const answer = answers.shift();
             return answer === undefined ? undefined : options.find(option => typeof answer === "string" ? option === answer : answer.test(option));
           },

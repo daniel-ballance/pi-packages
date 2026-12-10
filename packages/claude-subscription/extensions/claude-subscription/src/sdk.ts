@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type {
+  AccountInfo,
   EffortLevel,
   Options,
   SDKControlGetContextUsageResponse,
   SDKControlInitializeResponse,
   SDKMessage,
+  SDKResultMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
@@ -85,6 +88,70 @@ const PARENT_SESSION = [
   "CLAUDE_EFFORT",
   "CLAUDE_PID",
 ];
+
+export const SIGN_IN = "Run `claude auth login`, sign in with your Claude account, then try again.";
+
+export interface SubscriptionAccount {
+  email?: string;
+  plan: string;
+}
+
+/** A first-party claude.ai subscription the SDK named. Managed gateways, cloud providers and API keys are not one. */
+export function subscriptionAccount(account: AccountInfo | undefined): SubscriptionAccount | undefined {
+  if (!account) return undefined;
+  if (account.apiProvider && account.apiProvider !== "firstParty") return undefined;
+  if (account.apiKeySource && account.apiKeySource !== "none") return undefined;
+  const plan = account.subscriptionType?.trim();
+  if (!plan) return undefined;
+  const email = account.email?.trim();
+  return { email: email || undefined, plan };
+}
+
+export function describeNonSubscription(account: AccountInfo | undefined): string {
+  if (!account) return "";
+  if (account.apiProvider && account.apiProvider !== "firstParty") return ` (it is using ${account.apiProvider})`;
+  if (account.apiKeySource && account.apiKeySource !== "none") return ` (it is using an API key from ${account.apiKeySource})`;
+  return "";
+}
+
+/** Verify the SDK handshake reported a first-party Claude subscription before sending any billable prompt. */
+export function requireSubscriptionAccount(account: AccountInfo | undefined): SubscriptionAccount {
+  const verified = subscriptionAccount(account);
+  if (!verified) {
+    throw new Error(`Claude Code is not signed in with a Claude subscription${describeNonSubscription(account)}. ${SIGN_IN}`);
+  }
+  return verified;
+}
+
+/**
+ * Digest of the credential-selecting environment variables, without keeping secret values in memory.
+ * Used to isolate pooled sessions when a token or Claude config directory changes.
+ */
+export function credentialScopeKey(env: Record<string, string | undefined>): string {
+  return createHash("sha256")
+    .update(JSON.stringify([env.CLAUDE_CODE_OAUTH_TOKEN ?? null, env.CLAUDE_CONFIG_DIR ?? null]))
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/** Format a structured SDK startup failure (SDK 0.3.337+), or undefined when absent. */
+export function formatStartupFailure(result: SDKResultMessage): string | undefined {
+  const reason = "startup_failure_reason" in result && typeof result.startup_failure_reason === "string"
+    ? result.startup_failure_reason : undefined;
+  if (!reason) return undefined;
+  const details = result.subtype === "success" ? result.result : result.errors.join("; ");
+  const parts = [`Claude Code failed to start (${reason})${details ? `: ${details}` : "."}`];
+  const invalid = "invalid_config_file" in result && typeof result.invalid_config_file === "object" && result.invalid_config_file !== null
+    ? result.invalid_config_file as { path?: unknown; is_global?: unknown; backup_searched?: unknown; backup_path?: unknown }
+    : undefined;
+  if (typeof invalid?.path === "string" && invalid.path) {
+    const backup = typeof invalid.backup_path === "string" && invalid.backup_path
+      ? ` (backup: ${invalid.backup_path})`
+      : invalid.backup_searched === true ? " (no backup found)" : "";
+    parts.push(`Invalid ${invalid.is_global === true ? "global " : ""}config file: ${invalid.path}${backup}.`);
+  }
+  return parts.join(" ");
+}
 
 /**
  * Environment for the Claude Code process: the caller's, then the provider-scoped values Pi

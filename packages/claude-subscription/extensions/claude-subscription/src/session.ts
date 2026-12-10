@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { Thinking } from "./models.js";
 import { Response } from "./response.js";
-import { Inbox, type AgentQuery, type QueryFunction } from "./sdk.js";
+import { credentialScopeKey, formatStartupFailure, Inbox, requireSubscriptionAccount, SIGN_IN, type AgentQuery, type QueryFunction } from "./sdk.js";
 import { SERVER_NAME, ToolBridge } from "./tools.js";
 import { assistantKey, inputBlocks, seedBlocks, toolResult, type Entry, type Transcript, type UserBlock } from "./transcript.js";
 
@@ -19,6 +19,8 @@ export interface SessionHost {
   query: QueryFunction;
   env: Record<string, string | undefined>;
   cwd: string;
+  /** Caller-scoped Pi session identity, isolating pooled processes across sessions. */
+  sessionScope?: string;
   onAccount?(account: AccountInfo): void;
   onRateLimit?(info: SDKRateLimitInfo): void;
   /** Claude Code's accounting for a turn that ended, whether it succeeded or not. */
@@ -44,18 +46,15 @@ const INTERRUPT_GRACE_MS = 5_000;
 /** Pi passes this when the user switched its idle timeout off. */
 const NO_TIMEOUT_MS = 2_147_483_647;
 
-const SIGN_IN = "Run `claude auth login`, sign in with your Claude account, then try again.";
 const ABORTED = "Request was aborted";
-
-function describe(account: AccountInfo): string {
-  if (account.apiProvider && account.apiProvider !== "firstParty") return ` (it is using ${account.apiProvider})`;
-  if (account.apiKeySource && account.apiKeySource !== "none") return ` (it is using an API key from ${account.apiKeySource})`;
-  return "";
-}
 
 function isBlocks(value: unknown): value is UserBlock[] {
   return Array.isArray(value) && value.every((block: unknown) =>
     typeof block === "object" && block !== null && "type" in block && (block.type === "text" || block.type === "image"));
+}
+
+function isCallToolResult(value: unknown): value is CallToolResult {
+  return typeof value === "object" && value !== null && "content" in value && Array.isArray(value.content);
 }
 
 type State = "idle" | "streaming" | "awaiting-tools" | "closed";
@@ -85,6 +84,7 @@ export class AgentSession {
   private readonly query: AgentQuery;
   private readonly messages: AsyncIterator<SDKMessage>;
   private readonly ready: Promise<void>;
+  readonly scopeKey: string;
   private readonly leadingKey: string;
   private readonly thinkingKey: string;
   private modelId: string;
@@ -100,6 +100,7 @@ export class AgentSession {
     private readonly persisted?: Persisted,
   ) {
     if (persisted?.absorbed) this.keys.push(...persisted.absorbed);
+    this.scopeKey = `${credentialScopeKey(host.env)}:${host.cwd}:${host.sessionScope ?? ""}`;
     this.modelId = model.id;
     this.leadingKey = transcript.leadingKey;
     this.toolsKey = transcript.toolsKey;
@@ -151,13 +152,11 @@ export class AgentSession {
     this.ready.catch(() => {});
   }
 
-  /** The login is Claude Code's own; refuse anything that is not a subscription. */
+  /** The login is Claude Code's own; refuse anything that is not a first-party subscription. */
   private async verify(): Promise<void> {
     const { account } = await this.query.initializationResult();
     this.host.onAccount?.(account);
-    if (!account.subscriptionType) {
-      throw new Error(`Claude Code is not signed in with a Claude subscription${describe(account)}. ${SIGN_IN}`);
-    }
+    requireSubscriptionAccount(account);
   }
 
   get closed(): boolean {
@@ -200,8 +199,9 @@ export class AgentSession {
    * it holds: the same prompt and way of thinking, its record as a prefix, and new input
    * it can take. The model and the tools may differ; `respond` brings the session to them.
    */
-  continues(transcript: Transcript, thinking: Thinking): Entry[] | undefined {
+  continues(transcript: Transcript, thinking: Thinking, scopeKey?: string): Entry[] | undefined {
     if (this.state !== "idle" && this.state !== "awaiting-tools") return undefined;
+    if (scopeKey !== undefined && scopeKey !== this.scopeKey) return undefined;
     if (transcript.leadingKey !== this.leadingKey || JSON.stringify(thinking.thinking) !== this.thinkingKey) return undefined;
     const { entries } = transcript;
     if (entries.length <= this.keys.length || this.keys.some((key, index) => entries[index].key !== key)) return undefined;
@@ -277,8 +277,13 @@ export class AgentSession {
         toolResults: Object.fromEntries(results),
         input,
       }, model))]);
-      if (typeof replaced === "object" && replaced !== null && "input" in replaced && isBlocks(replaced.input)) {
-        input = replaced.input;
+      if (typeof replaced === "object" && replaced !== null) {
+        if ("input" in replaced && isBlocks(replaced.input)) input = replaced.input;
+        if ("toolResults" in replaced && typeof replaced.toolResults === "object" && replaced.toolResults !== null) {
+          for (const [id, value] of Object.entries(replaced.toolResults as Record<string, unknown>)) {
+            if (results.has(id) && isCallToolResult(value)) results.set(id, value);
+          }
+        }
       }
       await Promise.race([cancelled, this.ready]);
       // Bring the running session to what this request asks for, keeping its history.
@@ -352,11 +357,15 @@ export class AgentSession {
             throw new Error(ABORTED);
           }
           if (message.is_error || message.subtype !== "success") {
-            throw new Error(failure || (message.subtype === "success" ? message.result : message.errors.join("; "))
+            throw new Error(formatStartupFailure(message) || failure
+              || (message.subtype === "success" ? message.result : message.errors.join("; "))
               || "Claude Code reported an error");
           }
           // A turn queued behind this one still has output to deliver.
           if (this.unconsumed.size > 0 || (message.queued_turn_count ?? 0) > 0) continue;
+          if (response.rawStopReason === "model_context_window_exceeded") {
+            throw new Error("Context length exceeded: model_context_window_exceeded");
+          }
           if (response.rawStopReason === "refusal") throw new Error("The model refused to complete the request");
           response.start();
           output.stopReason = response.rawStopReason === "max_tokens" ? "length" : "stop";

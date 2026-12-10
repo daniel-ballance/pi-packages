@@ -3,7 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type {
-  AccountInfo, CanUseTool, Options, PermissionResult, SDKRateLimitInfo, SDKResultMessage, SettingSource,
+  CanUseTool, Options, PermissionDecisionClassification, PermissionResult, SDKRateLimitInfo, SDKResultMessage, SettingSource,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
@@ -11,14 +11,14 @@ import {
   getAgentDir, hasTrustRequiringProjectResources, keyHint, ProjectTrustStore, truncateToVisualLines,
   type AgentToolResult, type ExtensionAPI, type ExtensionContext, type Theme, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Inbox, type AgentQuery, type QueryFunction } from "./sdk.js";
+import { formatStartupFailure, Inbox, requireSubscriptionAccount, SIGN_IN, type AgentQuery, type QueryFunction } from "./sdk.js";
 
 /** What the `claude_code` tool needs from its surroundings; the extension supplies it, tests script it. */
 export interface ClaudeCodeHost {
   /** The Agent SDK's `query()`, loaded on first use. */
   loadQuery(): Promise<QueryFunction>;
   /** Environment for the Claude Code process: the Claude login, without per-token API routing. */
-  env: Record<string, string | undefined>;
+  env: Record<string, string | undefined> | ((caller: Caller) => Record<string, string | undefined> | Promise<Record<string, string | undefined>>);
   /** Plan-limit news from a delegated run, for the meter the provider also feeds. */
   onRateLimit?(info: SDKRateLimitInfo): void;
   /**
@@ -53,8 +53,6 @@ const INTERRUPT_GRACE_MS = 5_000;
 const MAX_TOOL_LINES = 200;
 /** A report beyond this is cut for the calling model, which can resume the session and ask for the rest. */
 const MAX_REPORT_CHARS = 50_000;
-
-const SIGN_IN = "Run `claude auth login`, sign in with your Claude account, then try again.";
 
 const APPENDED_PROMPT = [
   "You were started by Pi, another coding agent, which handed you the task in the user message.",
@@ -124,8 +122,28 @@ export interface ClaudeCodeDetails {
   error?: string;
 }
 
-type Result = AgentToolResult<ClaudeCodeDetails>;
-type Caller = Pick<ExtensionContext, "ui" | "hasUI" | "cwd" | "isProjectTrusted" | "sessionManager">;
+type Result = AgentToolResult<ClaudeCodeDetails> & { structuredContent?: Record<string, unknown> };
+type Caller = Pick<ExtensionContext, "ui" | "hasUI" | "cwd" | "isProjectTrusted" | "sessionManager"> & {
+  modelRegistry?: Partial<Pick<ExtensionContext["modelRegistry"], "getProviderAuth">>;
+};
+
+const TaskOutputSchema = Type.Object({
+  status: stringEnum(["done", "failed", "aborted"] as const, { description: "Final status of the delegated Claude Code run." }),
+  report: Type.String({ description: "Final report or error message from Claude Code." }),
+  sessionId: Type.Optional(Type.String({ description: "Claude Code session id to pass as resume on follow-up." })),
+  model: Type.Optional(Type.String()),
+  access: stringEnum(ACCESS, { description: "Effective access level of the run." }),
+  cwd: Type.String(),
+  turns: Type.Integer(),
+  toolCount: Type.Integer(),
+  denials: Type.Array(Type.Object({
+    id: Type.String(),
+    tool: Type.String(),
+    target: Type.String(),
+    reason: Type.String(),
+  })),
+  error: Type.Optional(Type.String()),
+});
 
 // Everything Claude Code reports is untrusted text on its way to a terminal or a dialog.
 function plain(value: unknown): string {
@@ -249,18 +267,22 @@ class Approvals {
    * Put one request to the user. Claude Code may ask about several calls at once; they are
    * shown one at a time, so an "always" answer settles the ones waiting behind it.
    */
-  decide(ask: Ask, caller: Caller, title: string, cautious: boolean, signal: AbortSignal): Promise<"allow" | "deny" | "nobody"> {
-    if (this.covers(ask)) return Promise.resolve("allow");
+  decide(ask: Ask, caller: Caller, title: string, cautious: boolean, signal: AbortSignal): Promise<"allow_cached" | "allow_once" | "allow_always" | "deny" | "nobody"> {
+    if (this.covers(ask)) return Promise.resolve("allow_cached");
     if (!caller.hasUI) return Promise.resolve("nobody");
     const answer = this.queue.then(async () => {
-      if (this.covers(ask)) return "allow";
-      if (signal.aborted) return "deny";
+      if (this.covers(ask)) return "allow_cached" as const;
+      if (signal.aborted) return "deny" as const;
       const always = ask.always ? `${ask.always.label} for this session` : undefined;
       const allow = always ? [ALLOW_ONCE, always] : [ALLOW_ONCE];
       // Claude Code marks some requests as ones a stray Enter must not approve.
-      const choice = await caller.ui.select(title, cautious ? [DENY, ...allow] : [...allow, DENY], { signal });
-      if (choice === always && ask.always) this.grants.push({ kind: ask.kind, dir: ask.always.dir });
-      return choice === ALLOW_ONCE || (always !== undefined && choice === always) ? "allow" : "deny";
+      const choice = await caller.ui.select(title, cautious ? [DENY, ...allow] : [...allow, DENY], { signal, blockedKind: "permission" });
+      if (choice === always && ask.always) {
+        this.grants.push({ kind: ask.kind, dir: ask.always.dir });
+        return "allow_always" as const;
+      }
+      if (choice === ALLOW_ONCE) return "allow_once" as const;
+      return "deny" as const;
     });
     this.queue = answer.catch(() => {});
     return answer.catch(() => "deny" as const);
@@ -309,12 +331,6 @@ function piUsage(counts: Counts): Usage {
   };
 }
 
-function describeAccount(account: AccountInfo): string {
-  if (account.apiProvider && account.apiProvider !== "firstParty") return ` (it is using ${account.apiProvider})`;
-  if (account.apiKeySource && account.apiKeySource !== "none") return ` (it is using an API key from ${account.apiKeySource})`;
-  return "";
-}
-
 /**
  * The options one delegated run starts Claude Code with.
  *
@@ -345,7 +361,7 @@ function describeAccount(account: AccountInfo): string {
  * the process anyway.
  */
 function startOptions(
-  params: Params, access: Access, cwd: string, projectSettings: boolean, host: ClaudeCodeHost,
+  params: Params, access: Access, cwd: string, projectSettings: boolean, env: Record<string, string | undefined>,
   canUseTool: CanUseTool, onStderr: (data: string) => void,
 ): Options {
   const tools = [...READ_TOOLS, ...(access === "read" ? [] : EDIT_TOOLS), ...(access === "full" ? SHELL_TOOLS : [])];
@@ -353,7 +369,7 @@ function startOptions(
   return {
     cwd,
     // A background shell would outlive the result that reports on it.
-    env: { ...host.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+    env: { ...env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
     // A provider prefix is Pi's way of naming a model, not Claude Code's.
     model: params.model?.slice(params.model.lastIndexOf("/") + 1) || undefined,
     effort: params.effort,
@@ -445,9 +461,22 @@ async function delegate(
     for (const line of details.tools) if (line.status === "running") line.status = status === "done" ? "done" : "failed";
     const body = text.length > MAX_REPORT_CHARS
       ? `${text.slice(0, MAX_REPORT_CHARS)}\n[report cut at ${MAX_REPORT_CHARS} characters; resume the session and ask for the rest]` : text;
+    const snap = snapshot(details);
     return {
       content: [{ type: "text", text: `${body}\n\n${trailer(details)}` }],
-      details: snapshot(details), usage: piUsage(details.usage), ...(status === "done" ? {} : { isError: true }),
+      structuredContent: {
+        status: status === "running" ? "failed" : status,
+        report: body,
+        ...(snap.sessionId ? { sessionId: snap.sessionId } : {}),
+        ...(snap.model ? { model: snap.model } : {}),
+        access: snap.access,
+        cwd: snap.cwd,
+        turns: snap.turns,
+        toolCount: snap.toolCount,
+        denials: snap.denials,
+        ...(snap.error ? { error: snap.error } : {}),
+      },
+      details: snap, usage: piUsage(details.usage), ...(status === "done" ? {} : { isError: true }),
     };
   };
   const update = (): void => {
@@ -462,9 +491,11 @@ async function delegate(
     if (line) Object.assign(line, { status: "denied", note: reason });
     update();
   };
-  const deny = (id: string, ask: Ask, reason: string, message: string): PermissionResult => {
+  const deny = (
+    id: string, ask: Ask, reason: string, message: string, decisionClassification: PermissionDecisionClassification,
+  ): PermissionResult => {
     notRun(id, ask.tool, ask.target, reason);
-    return { behavior: "deny", message };
+    return { behavior: "deny", message, decisionClassification };
   };
   const stopped = (): Result => finish("aborted",
     `Aborted. Claude Code was stopped${details.sessionId ? "; what it did so far is kept in the session" : ""}.${details.text ? `\n\nIts last message:\n${details.text}` : ""}`);
@@ -490,7 +521,7 @@ async function delegate(
     // The tool list already matches `access`. This holds the line if a skill or plugin offers a tool of its own.
     if (ACCESS.indexOf(ask.needs) > ACCESS.indexOf(access)) {
       return deny(request.toolUseID, ask, `needs ${ask.needs} access`,
-        `This task was delegated with ${access} access, which does not include ${tool}. Do not retry; report what you would have done.`);
+        `This task was delegated with ${access} access, which does not include ${tool}. Do not retry; report what you would have done.`, "config");
     }
     const title = [
       `Claude Code asks to use ${tool}:`, "", `  ${clip(plain(ask.target), 600)}`,
@@ -500,32 +531,38 @@ async function delegate(
     const dismissed = signal ? AbortSignal.any([signal, request.signal]) : request.signal;
     const answer = await approvals.decide(
       request.suppressAlwaysAllowRule ? { ...ask, always: undefined } : ask, caller, title, request.defaultToNo === true, dismissed);
-    if (answer === "allow") return { behavior: "allow", updatedInput: input };
+    if (answer === "allow_once") return { behavior: "allow", updatedInput: input, decisionClassification: "user_temporary" };
+    if (answer === "allow_always" || answer === "allow_cached") return { behavior: "allow", updatedInput: input, decisionClassification: "user_permanent" };
     if (answer === "nobody") {
       return deny(request.toolUseID, ask, "no UI to approve it",
-        `${tool} needs the user's approval, and Pi is running without an interactive UI (print or JSON mode), so nobody can give it. The same goes for every other edit, shell command and web lookup in this run. Do not retry or try another tool; finish with what you can do without it and say what was left undone.`);
+        `${tool} needs the user's approval, and Pi is running without an interactive UI (print or JSON mode), so nobody can give it. The same goes for every other edit, shell command and web lookup in this run. Do not retry or try another tool; finish with what you can do without it and say what was left undone.`, "config");
     }
     return deny(request.toolUseID, ask, "declined by the user",
-      `The user declined this ${tool} call. Do not retry it or work around it; continue without it, or report what you needed and why.`);
+      `The user declined this ${tool} call. Do not retry it or work around it; continue without it, or report what you needed and why.`, "user_reject");
   };
 
   const inbox = new Inbox();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
     if (aborted) return finish("aborted", "Aborted before Claude Code started.");
-    const load = await host.loadQuery();
+    const [load, env] = await Promise.all([
+      host.loadQuery(),
+      typeof host.env === "function" ? host.env(caller) : host.env,
+    ]);
     if (aborted) return finish("aborted", "Aborted before Claude Code started.");
     query = load({
       prompt: inbox,
-      options: startOptions(params, access, cwd, projectSettings, host, canUseTool, data => {
+      options: startOptions(params, access, cwd, projectSettings, env, canUseTool, data => {
         stderr = (stderr + data).slice(-2_000);
       }),
     });
 
-    // The login is Claude Code's own. Anything but a subscription would bill per token.
+    // The login is Claude Code's own. Anything but a first-party subscription would bill per token.
     const { account } = await Promise.race([query.initializationResult(), gaveUp]);
-    if (!account.subscriptionType) {
-      return finish("failed", `Claude Code is not signed in with a Claude subscription${describeAccount(account)}. ${SIGN_IN}`);
+    try {
+      requireSubscriptionAccount(account);
+    } catch (error) {
+      return finish("failed", error instanceof Error ? error.message : String(error));
     }
     inbox.push({ type: "user", message: { role: "user", content: params.task }, parent_tool_use_id: null, uuid: randomUUID() });
 
@@ -596,7 +633,9 @@ async function delegate(
         if (message.subtype === "error_max_turns") {
           return finish("failed", `Claude Code stopped after ${message.num_turns} turns without finishing. Resume the session to let it continue, or raise maxTurns.${details.text ? `\n\nIts last message:\n${details.text}` : ""}`);
         }
-        return finish("failed", failure || (message.subtype === "success" ? plain(message.result) : plain(message.errors.join("; ")))
+        const startup = formatStartupFailure(message);
+        return finish("failed", (startup ? plain(startup) : undefined) || failure
+          || (message.subtype === "success" ? plain(message.result) : plain(message.errors.join("; ")))
           || `Claude Code reported an error (${message.subtype}).`);
       }
     }
@@ -685,7 +724,7 @@ const renderCall: NonNullable<ToolDefinition<typeof TaskParameters, ClaudeCodeDe
   return [...wrap(title, width, 1), ...wrap(theme.fg("dim", plain(args.task)), width, context.expanded ? Infinity : 2)];
 });
 
-const renderResult: NonNullable<ToolDefinition<typeof TaskParameters, ClaudeCodeDetails>["renderResult"]> = (result, { expanded, isPartial }, theme) => component(width => {
+const renderResult: NonNullable<ToolDefinition<typeof TaskParameters, ClaudeCodeDetails>["renderResult"]> = (result, { expanded, isPartial }, theme, context) => component(width => {
   const details = result.details;
   const text = plain(resultText(result));
   // A result without the run's record: a blocked call, or an entry written by another version.
@@ -711,7 +750,8 @@ const renderResult: NonNullable<ToolDefinition<typeof TaskParameters, ClaudeCode
   const body = isPartial ? details.text : details.status === "done" ? text : details.error ?? text;
   const preview = truncateToVisualLines(theme.fg(details.status === "done" || isPartial ? "toolOutput" : "error", body), COLLAPSED_TEXT_LINES, width, 0, "start");
   lines.push(...preview.visualLines);
-  if (!isPartial) lines.push(...wrap(theme.fg("dim", `${preview.skippedCount > 0 ? "… " : ""}(${expandHint()})`), width, 1));
+  const hint = typeof context?.keyHint === "function" ? context.keyHint("app.tools.expand", "for the tool list and the full report") : expandHint();
+  if (!isPartial) lines.push(...wrap(theme.fg("dim", `${preview.skippedCount > 0 ? "… " : ""}(${hint})`), width, 1));
   return lines;
 });
 
@@ -748,6 +788,7 @@ export function registerClaudeCode(pi: ExtensionAPI, host: ClaudeCodeHost): void
       "To continue delegated work, pass the session id from the end of the earlier claude_code result as resume instead of explaining the task again.",
     ],
     parameters: TaskParameters,
+    outputSchema: TaskOutputSchema,
     // It can edit files and run commands, and reaches the web; a permission extension may want to confirm the delegation itself.
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     execute: (_toolCallId, params, signal, onUpdate, ctx) => delegate(host, approvalsFor(ctx), params, signal, onUpdate, ctx),
