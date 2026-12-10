@@ -15,7 +15,7 @@ Resolve relative paths from this skill directory (`.pi/skills/pareto`). All comm
 - **Configuration:** [`model-selection.json`](model-selection.json) (realm, subscription pools, parent-only models, ladders, tolerances, budgets).
 - **References:** [frontier analysis](references/frontier-analysis.md), [model research](references/model-research.md), [glossary](references/glossary.md).
 - **Scripts:** [`scripts/make_mappings.py`](scripts/make_mappings.py), [`scripts/aa-names.json`](scripts/aa-names.json), [`scripts/refresh_claude_catalog.py`](scripts/refresh_claude_catalog.py).
-- **History:** frozen baselines ([decisions](history/decisions.md), [experience](history/experience.md)) and dated refresh records ([2026-10-27](history/2026-10-27-refresh.md), [2026-11-10](history/2026-11-10-refresh.md), [2026-11-13](history/2026-11-13-refresh.md), [2026-11-25](history/2026-11-25-refresh.md), [2026-12-09](history/2026-12-09-refresh.md)).
+- **History:** frozen baselines ([decisions](history/decisions.md), [experience](history/experience.md)) and dated refresh records ([2026-10-27](history/2026-10-27-refresh.md), [2026-11-10](history/2026-11-10-refresh.md), [2026-11-13](history/2026-11-13-refresh.md), [2026-11-25](history/2026-11-25-refresh.md), [2026-12-09](history/2026-12-09-refresh.md), [2026-12-10](history/2026-12-10-refresh.md)).
 
 ## Standing policy
 

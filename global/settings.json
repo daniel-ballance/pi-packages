@@ -7,9 +7,10 @@
   "enabledModels": [
     "claude/claude-opus-5-5",
     "claude/claude-fable-5-2",
-    "openai-codex/gpt-6.2-sol",
-    "openai-codex/gpt-6.2-astra",
-    "openai-codex/gpt-6-luna",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6-luna",
     "xai/grok-4.7",
     "google-ai-ultra/gemini-4-neon",
     "google-ai-ultra/gemini-4-carbon"
