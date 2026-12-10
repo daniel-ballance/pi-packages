@@ -19,6 +19,8 @@ function isConfigurationJson(file) {
     name === ".prettierrc.json" ||
     file === ".pi/settings.json" ||
     file === ".pi/subagents.json" ||
+    file === ".pi/skills/pareto/model-selection.json" ||
+    file === ".pi/skills/pareto/scripts/aa-names.json" ||
     (file.startsWith("global/") && file.endsWith(".json")) ||
     (file.startsWith(".github/") && file.endsWith(".json"))
   );
@@ -29,7 +31,7 @@ function isConfigurationJson(file) {
 const files = new Set(tracked.filter(file => isConfigurationJson(file) && existsSync(resolve(root, file))));
 // Include a newly created root manifest before it is staged. Example, proposal,
 // and other fixture JSON remains data rather than repository configuration.
-for (const file of ["package.json", "package-lock.json", ".pi/settings.json", ".pi/subagents.json"]) {
+for (const file of ["package.json", "package-lock.json", ".pi/settings.json", ".pi/subagents.json", ".pi/skills/pareto/model-selection.json", ".pi/skills/pareto/scripts/aa-names.json"]) {
   if (existsSync(resolve(root, file))) files.add(file);
 }
 
