@@ -13,7 +13,15 @@ older copy, use `UV="$(mise which uv)"`):
 uv run --project scripts/pareto --locked pareto --help
 ```
 
-Subcommands: `aa`, `aa-check`, `sources`, `inventory`, `analyze`. See
+Subcommands: `aa`, `aa-check`, `sources`, `inventory`, `analyze`. The skill's
+`describe_models.py` also uses this environment's Playwright to read AA model
+pages; install its browser once per Playwright release:
+
+```sh
+uv run --project scripts/pareto --locked playwright install --only-shell chromium
+```
+
+See
 [`.pi/skills/pareto/references/frontier-analysis.md`](../../.pi/skills/pareto/references/frontier-analysis.md)
 for schemas, limits, and private-artifact rules.
 

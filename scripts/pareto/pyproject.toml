@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Measure which model and thinking-effort configurations give the most intelligence for their cost"
 readme = "README.md"
 requires-python = ">=3.15.2"
-dependencies = ["pydantic>=2.14.4"]
+dependencies = [
+    "playwright>=1.66.0",
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 pareto = "pareto.cli:main"
