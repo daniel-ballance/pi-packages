@@ -98,10 +98,11 @@ test("catalog summarizes capabilities without dumping policy guidance", () => {
   assert.doesNotMatch(render("catalog", { ...catalog, maxChildren: -1 }), /max -1 children|no child limit/);
   assert.match(text, /test\/model:high/);
   assert.match(text, /tools: read, bash/);
-  assert.match(text, /2 unavailable option/);
+  assert.match(text, /2 policy diagnostic/);
   assert.doesNotMatch(text, /Long model guidance|\/private/);
   assert.match(render("catalog", catalog, true), /Long model guidance/);
   assert.match(render("catalog", { spawnEnabled: false, error: "Invalid policy" }), /spawning disabled[\s\S]*Invalid policy/);
+  assert.match(render("catalog", { spawnEnabled: false, models: [], tools: ["read"], maxChildren: 4, omittedEntries: 0, error: "None of the configured models are currently available (unregistered model, missing authentication, or unsupported thinking level). User can inspect /subagents diagnostics." }), /spawning disabled · 0 model options[\s\S]*None of the configured models are currently available/);
 });
 
 test("each wake reason but settled draws its banner above the children", () => {

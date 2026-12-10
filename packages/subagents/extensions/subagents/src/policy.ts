@@ -26,8 +26,8 @@ export interface LocalModel {
   cost: unknown; thinkingLevels: readonly string[]; api?: string; type?: string;
 }
 
-// Built-in fallback menu used only when no subagents.json exists. Entries the
-// user cannot reach are dropped silently so multi-model delegation works with no setup.
+// Built-in fallback menu used only when no subagents.json exists. Unavailable
+// models in any policy are ignored silently so multi-model delegation works with no setup.
 const MENU: { id: string; description: string }[] = [
   { id: "openai-codex/gpt-6-luna:medium", description: "Fast and cheap: lookups, triage, routine edits." },
   { id: "openai-codex/gpt-6-luna:high", description: "Fast, more thorough." },
@@ -187,6 +187,7 @@ export class SubagentPolicy {
   readonly error?: string;
   readonly base: string;
   diagnostics: string[] = [];
+  ignoredModels: { id: string; reason: string }[] = [];
   private ignoredProject?: string;
   get childLimit(): ChildLimit {
     return this.config?.maxChildren ?? { kind: "off" };
@@ -216,22 +217,45 @@ export class SubagentPolicy {
     if (!extensions.includes(file)) throw new Error(`Tool ${tool} requires selecting provider extension ${file}`);
     return { source: file, extension: file };
   }
-  catalog() {
+  private classifyModel(entryId: string, available: LocalModel[]):
+    | { kind: "invalid" }
+    | { kind: "disallowed" }
+    | { kind: "unavailable"; reason: string }
+    | { kind: "available"; model: LocalModel; provider: string } {
+    let requested: ReturnType<typeof splitModel>;
+    try { requested = splitModel(entryId); } catch { return { kind: "invalid" }; }
+    const model = available.find(m => m.provider === requested.provider && m.id === requested.id);
+    if (model?.api === "pi-virtual" || (model?.type && model.type !== "chat")) return { kind: "disallowed" };
+    if (!model) return { kind: "unavailable", reason: "model unavailable or unauthenticated" };
+    if (!model.thinkingLevels.includes(requested.thinking)) return { kind: "unavailable", reason: "unsupported thinking level" };
+    return { kind: "available", model, provider: requested.provider };
+  }
+  private buildCatalog() {
     this.diagnostics = this.ignoredProject ? [this.ignoredProject] : [];
+    this.ignoredModels = [];
     const toolExtensions: Record<string, string> = Object.create(null);
     if (!this.config) {
       this.diagnostics.push(`${this.source}: ${this.error}`);
-      return { source: this.source, spawnEnabled: false, error: "Invalid subagent policy. User can inspect /subagents diagnostics; fix and /reload.", models: [], tools: [] as string[], toolExtensions, extensions: [] as string[], skills: [] as string[], promptTemplates: [] as string[], themes: [] as string[], alwaysExtensions: [] as string[], alwaysTools: [] as string[], workingDirectories: [] as string[], maxChildren: reportedLimit(this.childLimit), systemPrompt: false, appendSystemPrompt: false, contextFiles: false, omittedEntries: this.diagnostics.length };
+      return {
+        available: [] as LocalModel[],
+        catalog: { source: this.source, spawnEnabled: false, error: "Invalid subagent policy. User can inspect /subagents diagnostics; fix and /reload.", models: [], tools: [] as string[], toolExtensions, extensions: [] as string[], skills: [] as string[], promptTemplates: [] as string[], themes: [] as string[], alwaysExtensions: [] as string[], alwaysTools: [] as string[], workingDirectories: [] as string[], maxChildren: reportedLimit(this.childLimit), systemPrompt: false, appendSystemPrompt: false, contextFiles: false, omittedEntries: this.diagnostics.length },
+      };
     }
     const config = this.config;
     const available = this.environment.models();
     const models = config.models.flatMap(entry => {
-      const requested = splitModel(entry.id);
-      const model = available.find(m => m.provider === requested.provider && m.id === requested.id);
-      if (model?.api === "pi-virtual" || (model?.type && model.type !== "chat")) {
+      const classified = this.classifyModel(entry.id, available);
+      if (classified.kind === "disallowed") {
         this.diagnostics.push(`Virtual/non-chat model not permitted: ${entry.id}`); return [];
       }
-      const providerFile = config.providerExtensions?.[requested.provider];
+      // Silently ignore unavailable models/thinking levels (no diagnostic), before checking
+      // providerExtensions so unloaded optional providers do not trigger per-model warnings.
+      if (classified.kind !== "available") {
+        if (classified.kind === "unavailable") this.ignoredModels.push({ id: entry.id, reason: classified.reason });
+        return [];
+      }
+      const { model, provider } = classified;
+      const providerFile = config.providerExtensions?.[provider];
       if (providerFile) {
         try {
           const path = this.path(providerFile);
@@ -240,11 +264,7 @@ export class SubagentPolicy {
           })) throw new Error("provider extension is not allowlisted");
         } catch { this.diagnostics.push(`Unavailable provider extension for ${entry.id}`); return []; }
       }
-      if (!model || !model.thinkingLevels.includes(requested.thinking)) {
-        if (this.source !== "built-in") this.diagnostics.push(`Unavailable model/authentication/thinking level: ${entry.id}`);
-        return [];
-      }
-      const fromExtension = !providerFile && !!this.environment.extensionProviders?.().includes(requested.provider);
+      const fromExtension = !providerFile && !!this.environment.extensionProviders?.().includes(provider);
       return [{ ...entry, input: model.input, contextWindow: model.contextWindow, maxTokens: model.maxTokens, cost: model.cost,
         ...(fromExtension ? { requiresExtension: "Its provider comes from an extension: select that extension in extensions, or map the provider in providerExtensions." } : {}) }];
     });
@@ -291,14 +311,23 @@ export class SubagentPolicy {
       } catch (error) { this.diagnostics.push(`workingDirectories: ${value}: ${error}`); return []; }
     });
     const spawnEnabled = allows(this.childLimit, 1) && !!models.length && !!workingDirectories.length && !alwaysUnavailable;
+    const allModelsUnavailable = !spawnEnabled && allows(this.childLimit, 1) && !!workingDirectories.length && !alwaysUnavailable
+      && !this.diagnostics.length && !models.length && this.ignoredModels.length > 0;
     return {
-      source: this.source, spawnEnabled,
-      models, tools, toolExtensions, ...resources, alwaysExtensions, alwaysTools, workingDirectories,
-      systemPrompt: config.systemPrompt, appendSystemPrompt: config.appendSystemPrompt,
-      contextFiles: config.contextFiles, maxChildren: reportedLimit(this.childLimit),
-      omittedEntries: this.diagnostics.length,
-      providerExtensions: config.providerExtensions,
+      available,
+      catalog: {
+        source: this.source, spawnEnabled,
+        ...(allModelsUnavailable ? { error: "None of the configured models are currently available (unregistered model, missing authentication, or unsupported thinking level). User can inspect /subagents diagnostics." } : {}),
+        models, tools, toolExtensions, ...resources, alwaysExtensions, alwaysTools, workingDirectories,
+        systemPrompt: config.systemPrompt, appendSystemPrompt: config.appendSystemPrompt,
+        contextFiles: config.contextFiles, maxChildren: reportedLimit(this.childLimit),
+        omittedEntries: this.diagnostics.length,
+        providerExtensions: config.providerExtensions,
+      },
     };
+  }
+  catalog() {
+    return this.buildCatalog().catalog;
   }
   private extensionListed(file: string) {
     for (const entry of this.config?.extensions ?? []) {
@@ -352,16 +381,34 @@ export class SubagentPolicy {
     return real;
   }
   compile(cwd: string, requested: Composition): Omit<SpawnOptions, "name" | "task"> {
-    const catalog = this.catalog();
-    if (!catalog.spawnEnabled) throw new Error("No spawnable configuration. Inspect subagent_catalog; user diagnostics: /subagents diagnostics.");
+    const { catalog, available } = this.buildCatalog();
+    if (!catalog.spawnEnabled) {
+      if (this.diagnostics.length) throw new Error("No spawnable configuration. Inspect subagent_catalog; user diagnostics: /subagents diagnostics.");
+      if (allows(this.childLimit, 1) && catalog.workingDirectories.length > 0 && catalog.models.length === 0 && this.ignoredModels.length > 0) {
+        throw new Error("No spawnable configuration: none of the configured models are currently available (unregistered model, missing authentication, or unsupported thinking level). User can inspect /subagents diagnostics.");
+      }
+      throw new Error("No spawnable configuration. Inspect subagent_catalog.");
+    }
+    const directory = this.checkedDirectory(cwd, catalog.workingDirectories);
+    if (!catalog.models.some(m => m.id === requested.model)) {
+      // Preserve the specific provider-extension repair error only when the requested
+      // policy model is itself available and usable; ignored unavailable models report unavailability.
+      const configured = this.config!.models.some(m => m.id === requested.model);
+      if (configured) {
+        const classified = this.classifyModel(requested.model, available);
+        if (classified.kind === "available") this.mappedProviderFile(requested.model, catalog.extensions);
+        if (classified.kind === "unavailable") {
+          throw new Error(`Model/thinking selection is configured in policy but not currently available (${classified.reason}); use subagent_catalog or inspect /subagents diagnostics.`);
+        }
+      }
+      throw new Error("Model/thinking selection is not currently allowed and usable; use subagent_catalog.");
+    }
     const providerExtension = this.mappedProviderFile(requested.model, catalog.extensions);
     // Always-on entries become part of the saved composition, so resume revalidates them like explicit choices.
     const union = (always: string[], chosen?: string[]) => always.length ? [...new Set([...(chosen ?? []), ...always])] : chosen;
     const selection: Composition = { ...requested, tools: union(catalog.alwaysTools, requested.tools)!, extensions: union(catalog.alwaysExtensions, requested.extensions) };
     if (providerExtension) selection.extensions = union([providerExtension], selection.extensions);
     if (selection.extensions === undefined) delete selection.extensions;
-    const directory = this.checkedDirectory(cwd, catalog.workingDirectories);
-    if (!catalog.models.some(m => m.id === selection.model)) throw new Error("Model/thinking selection is not currently allowed and usable; use subagent_catalog.");
     for (const tool of selection.tools) if (!catalog.tools.includes(tool) || tool.startsWith("subagent_")) throw new Error(`Tool not allowed: ${tool}`);
     const relativeToProject = relative(this.path(this.environment.cwd), directory);
     const withinProject = !isAbsolute(relativeToProject) && relativeToProject !== ".." && !relativeToProject.startsWith(`..${sep}`);

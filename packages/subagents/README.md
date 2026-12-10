@@ -103,7 +103,7 @@ No user configuration files are generated or overwritten automatically.
 
 `subagent_catalog` returns the usable composition menu for a new child: allowed exact models with configured authentication and supported thinking levels (plus guidance, modalities, context/output limits and registry pricing), locally known tools, existing resource files, prompt permissions, and allowed directories.
 
-Unavailable entries are omitted, never silently substituted. Their names and reasons are shown to the **user** through `/subagents diagnostics`; the model-facing catalog contains only an omitted-entry count. If no model is usable, spawning is disabled until configuration/availability is fixed.
+Unavailable models (unregistered models, missing authentication, or unsupported thinking levels) are ignored silently without diagnostics or startup warnings, and are never substituted with another model. Other disallowed or misconfigured entries—virtual models, broken `providerExtensions` on available models, unknown tools, and missing resources or directories (including unloaded `loaded:<name>` entries explicitly listed in `extensions`)—are omitted and reported to the **user** through `/subagents diagnostics`; the model-facing catalog contains only an `omittedEntries` count for those diagnostics. Running `/subagents diagnostics` on demand also lists ignored unavailable models as informational output. If no model is usable, spawning is disabled until configuration/availability is fixed.
 
 Children start with `--no-extensions`. A `providerExtensions` mapping automatically selects the allowlisted provider file; for an unmapped extension provider, select its file in `extensions` yourself. The child must resolve the exact model and thinking level before its task starts. See the [configuration reference](skills/subagents/reference/configuration.md) for setup and diagnostics.
 
@@ -190,7 +190,7 @@ Human commands:
 ```
 
 - `/subagents` and `/subagents list` refresh live usage snapshots and display each child's state, model, activity, elapsed time, turns, and footer-style token/context/cost stats.
-- `/subagents diagnostics` shows active policy source and any omitted models/tools/resources.
+- `/subagents diagnostics` shows active policy source, any policy diagnostics (invalid entries, disallowed models, missing tools/resources/directories), and an informational list of ignored unavailable models.
 - `/subagents abort <id>` cancels active work and clears queued prompts while keeping the child process alive.
 - `/subagents kill <id>` asks for confirmation and force-stops the child process with `SIGKILL` while retaining saved history.
 - `/subagents confirm-stopped <id>` asks for confirmation before releasing a detached, unconfirmed stop slot after you have independently verified the old process is gone.

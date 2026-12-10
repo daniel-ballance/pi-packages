@@ -23,7 +23,7 @@ The tool allowlist below governs children. All ten parent management tools are r
 | Field | Meaning |
 |---|---|
 | `version` | Required, currently `1`. |
-| `models` | Required array of `{ "id": "provider/model:thinking", "description": "optional guidance" }`. Exact identities, no aliases/fallbacks. |
+| `models` | Required array of `{ "id": "provider/model:thinking", "description": "optional guidance" }`. Exact identities, no aliases/fallbacks; entries whose model, authentication, or thinking level is currently unavailable are ignored silently without diagnostics or startup warnings (inspectable on demand via `/subagents diagnostics`). |
 | `tools` | Allowed tool names; omitted means none. Spawn still chooses an explicit subset. `subagent_*` tools are never permitted in children. |
 | `extensions`, `skills`, `promptTemplates`, `themes` | Allowed explicit resource **files**; omitted means none. Extensions also accept `loaded:<name>` (below). Not packages, globs, or directories. |
 | `alwaysExtensions`, `alwaysTools` | Entries from `extensions`/`tools` (same strings) added to every child's composition without a parent selection; omitted means none. An always-loaded extension's tools stay inactive unless also selected or listed in `alwaysTools`. Any unavailable always-on entry disables spawning (see diagnostics). |
@@ -86,7 +86,7 @@ An empty `models` array intentionally permits no spawning/resumption. It does no
 2. Resolve exact models/thinking levels through Pi's installed registry/provider setup. For a not-yet-allowlisted model, absence from `subagent_catalog` alone says nothing about whether Pi supports it. Configure/register it first if needed; do not guess an identity from marketing names.
 3. Adapt a complete example. Confirm all paths exist, selected resources are trusted, and no broader permission was added merely to make a model appear available.
 4. Parse as strict JSON (no comments/trailing commas). Check against this field table or the installed `parsePolicy` implementation. Syntax-valid JSON can still violate policy or refer to unavailable ingredients.
-5. Warn about live children, then reload that parent. Call `subagent_catalog`; ask the user to inspect `/subagents diagnostics` for omitted items. Expected usable entries must actually appear. Do not silently substitute another model or reasoning level.
+5. Warn about live children, then reload that parent. Call `subagent_catalog`; ask the user to inspect `/subagents diagnostics` for any policy diagnostics or ignored unavailable models. Expected usable entries must actually appear; if an expected entry is missing, check provider login, the model registry, and the model's supported thinking levels. Do not silently substitute another model or reasoning level.
 6. With authorization, spawn a small no-tools task, wait/read, send a recall follow-up, then close. Separately test any tools/resources the real workload requires in a disposable workspace. Confirm zero live test children afterward. `tools: []` tests a no-tools composition only if `alwaysTools` is empty. It is not proof of a sandbox.
 7. To roll back, restore the approved prior whole file, reload, and recheck the catalog. Other open parents need their own reload.
 

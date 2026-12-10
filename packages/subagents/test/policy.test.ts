@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import subagents from "../extensions/subagents/index.js";
 import { builtInPolicy, DEFAULT_POLICY, loadedExtensions, SubagentPolicy, parsePolicy, type PolicyEnvironment } from "../extensions/subagents/src/policy.js";
+import { asHost } from "./host-env.js";
 import { tempRoot } from "./support/temp-root.js";
 
 test("built-in policy is a multi-provider menu for use with no setup", () => {
@@ -48,10 +51,12 @@ test("built-in policy offers Claude and Antigravity children exactly when loaded
 test("with no policy file, unreachable built-in models are dropped without diagnostics", () => {
   const f = fixture();
   try {
+    f.environment.tools = () => [...DEFAULT_POLICY.tools];
     const p = new SubagentPolicy(f.environment);
     assert.equal(p.source, "built-in");
     assert.deepEqual(p.catalog().models.map(model => model.id), ["openai-codex/gpt-6-luna:medium"]);
-    assert.equal(p.diagnostics.some(d => d.includes("Unavailable model")), false);
+    assert.deepEqual(p.diagnostics, []);
+    assert.ok(p.ignoredModels.length > 0);
   } finally { f.cleanup(); }
 });
 
@@ -169,7 +174,7 @@ test("malformed selected policy fails closed, never falls through to broader def
   } finally { f.cleanup(); }
 });
 
-test("catalog removes unavailable entries, recursive tools and missing resources; diagnostics remain user-facing", () => {
+test("catalog ignores unavailable models silently while keeping recursive tool and missing resource diagnostics", () => {
   const f = fixture();
   try {
     f.put(f.global, { ...DEFAULT_POLICY, models: [...TEST_MODELS, { id: "anthropic/missing:medium" }, { id: "openai-codex/gpt-6-luna:xhigh" }], tools: ["read", "absent", "subagent_spawn"], extensions: ["missing.ts"] });
@@ -180,11 +185,228 @@ test("catalog removes unavailable entries, recursive tools and missing resources
     assert.deepEqual(catalog.extensions, []);
     assert.equal(JSON.stringify(catalog).includes("anthropic/missing"), false);
     assert.ok(p.diagnostics.some(d => d.includes("Forbidden recursive")));
-    assert.ok(p.diagnostics.some(d => d.includes("anthropic/missing")));
+    assert.ok(p.diagnostics.some(d => d.includes("missing.ts")));
+    assert.equal(p.diagnostics.some(d => d.includes("anthropic/missing") || d.includes("gpt-6-luna:xhigh")), false);
     f.environment.models = () => [];
     assert.equal(p.catalog().spawnEnabled, false);
     assert.throws(() => p.compile(f.cwd, { model: DEFAULT_POLICY.models[0].id, tools: [] }), /No spawnable/);
   } finally { f.cleanup(); }
+});
+
+test("unavailable models and thinking levels in subagents.json produce no diagnostics, while disallowed or misconfigured available models do", () => {
+  const f = fixture();
+  try {
+    const luna = f.environment.models()[0];
+    // Global policy: unavailable models and unsupported thinking levels are ignored silently,
+    // even when providerExtensions points at an unloaded extension for an unavailable model.
+    f.put(f.global, {
+      version: 1,
+      models: [
+        ...TEST_MODELS,
+        { id: "anthropic/missing:medium" },
+        { id: "openai-codex/gpt-6-luna:xhigh" },
+        { id: "claude/claude-opus-5-5:high" },
+      ],
+      tools: ["read"],
+      providerExtensions: { claude: "loaded:claude-subscription" },
+    });
+    const globalPolicy = new SubagentPolicy(f.environment);
+    const globalCatalog = globalPolicy.catalog();
+    assert.equal(globalCatalog.spawnEnabled, true);
+    assert.deepEqual(globalCatalog.models.map(m => m.id), TEST_MODELS.map(m => m.id));
+    assert.equal(globalCatalog.omittedEntries, 0);
+    assert.deepEqual(globalPolicy.diagnostics, []);
+    assert.deepEqual(globalPolicy.ignoredModels, [
+      { id: "anthropic/missing:medium", reason: "model unavailable or unauthenticated" },
+      { id: "openai-codex/gpt-6-luna:xhigh", reason: "unsupported thinking level" },
+      { id: "claude/claude-opus-5-5:high", reason: "model unavailable or unauthenticated" },
+    ]);
+    assert.throws(() => globalPolicy.compile(f.cwd, { model: "anthropic/missing:medium", tools: [] }), /configured in policy but not currently available \(model unavailable or unauthenticated\)/);
+    assert.throws(() => globalPolicy.compile(f.cwd, { model: "openai-codex/gpt-6-luna:xhigh", tools: [] }), /configured in policy but not currently available \(unsupported thinking level\)/);
+    // An unavailable model with a mapped provider still fails as unavailable, not as a providerExtensions error.
+    assert.throws(() => globalPolicy.compile(f.cwd, { model: "claude/claude-opus-5-5:high", tools: [] }), /configured in policy but not currently available \(model unavailable or unauthenticated\)/);
+    // An unlisted model still fails as not allowed.
+    assert.throws(() => globalPolicy.compile(f.cwd, { model: "openai-codex/unlisted:medium", tools: [] }), /not currently allowed/);
+
+    // Real-policy dual-listed shape: unloaded loaded:<name> in both extensions and providerExtensions
+    // emits one resource diagnostic for the explicit extensions entry and ignores unavailable models silently.
+    f.put(f.global, {
+      version: 1,
+      models: [
+        TEST_MODELS[0],
+        { id: "claude/claude-opus-5-5:high" },
+        { id: "claude/claude-sonnet-5-5:high" },
+      ],
+      tools: ["read"],
+      extensions: ["loaded:claude-subscription"],
+      providerExtensions: { claude: "loaded:claude-subscription" },
+    });
+    const dualListed = new SubagentPolicy(f.environment);
+    const dualCatalog = dualListed.catalog();
+    assert.equal(dualCatalog.spawnEnabled, true);
+    assert.deepEqual(dualCatalog.models.map(m => m.id), [TEST_MODELS[0].id]);
+    assert.equal(dualCatalog.omittedEntries, 1);
+    assert.equal(dualListed.diagnostics.length, 1);
+    assert.match(dualListed.diagnostics[0], /loaded:claude-subscription/);
+    assert.deepEqual(dualListed.ignoredModels, [
+      { id: "claude/claude-opus-5-5:high", reason: "model unavailable or unauthenticated" },
+      { id: "claude/claude-sonnet-5-5:high", reason: "model unavailable or unauthenticated" },
+    ]);
+    assert.throws(() => dualListed.compile(f.cwd, { model: "claude/claude-opus-5-5:high", tools: [] }), /configured in policy but not currently available/);
+
+    // Project policy: same silent ignore when all models are unavailable, with a clear catalog error and compile error.
+    f.put(f.project, {
+      version: 1,
+      models: [{ id: "anthropic/missing:medium" }],
+      tools: ["read"],
+    });
+    const projectPolicy = new SubagentPolicy(f.environment);
+    const projectCatalog = projectPolicy.catalog();
+    assert.equal(projectCatalog.spawnEnabled, false);
+    assert.deepEqual(projectCatalog.models, []);
+    assert.equal(projectCatalog.omittedEntries, 0);
+    assert.match(projectCatalog.error ?? "", /None of the configured models are currently available.*\/subagents diagnostics/);
+    assert.equal(JSON.stringify(projectCatalog).includes("anthropic/missing"), false);
+    assert.deepEqual(projectPolicy.diagnostics, []);
+    assert.deepEqual(projectPolicy.ignoredModels, [{ id: "anthropic/missing:medium", reason: "model unavailable or unauthenticated" }]);
+    assert.throws(() => projectPolicy.compile(f.cwd, { model: "anthropic/missing:medium", tools: [] }), /No spawnable configuration: none of the configured models are currently available.*unregistered model, missing authentication, or unsupported thinking level.*\/subagents diagnostics/);
+
+    // Deliberately disabled spawning (maxChildren: 0 or empty workingDirectories) with unavailable models
+    // does not report an all-models-unavailable error.
+    for (const extra of [{ maxChildren: 0 }, { workingDirectories: [] }]) {
+      f.put(f.project, { version: 1, models: [{ id: "anthropic/missing:medium" }], tools: ["read"], ...extra });
+      const disabledPolicy = new SubagentPolicy(f.environment);
+      const disabledCatalog = disabledPolicy.catalog();
+      assert.equal(disabledCatalog.spawnEnabled, false);
+      assert.equal(disabledCatalog.error, undefined);
+      assert.throws(() => disabledPolicy.compile(f.cwd, { model: "anthropic/missing:medium", tools: [] }), (error: Error) => {
+        assert.match(error.message, /^No spawnable configuration\. Inspect subagent_catalog\.$/);
+        return true;
+      });
+    }
+
+    // Available models that are virtual/non-chat or have a broken providerExtension still report diagnostics
+    // and preserve both allowlist-miss and missing-file providerExtensions repair messages on compile.
+    f.environment.models = () => [
+      luna,
+      { ...luna, provider: "virtual", id: "router", api: "pi-virtual", thinkingLevels: ["medium"] },
+      { ...luna, provider: "media", id: "painter", type: "image", thinkingLevels: ["medium"] },
+      { ...luna, provider: "claude", id: "claude-opus-5-5", thinkingLevels: ["high"] },
+      { ...luna, provider: "custom", id: "local", thinkingLevels: ["high"] },
+    ];
+    f.put(f.project, {
+      version: 1,
+      models: [
+        TEST_MODELS[0],
+        { id: "virtual/router:medium" },
+        { id: "media/painter:medium" },
+        { id: "claude/claude-opus-5-5:high" },
+        { id: "custom/local:high" },
+      ],
+      tools: ["read"],
+      extensions: ["./missing-provider.ts"],
+      providerExtensions: { claude: "loaded:claude-subscription", custom: "./missing-provider.ts" },
+    });
+    const misconfigured = new SubagentPolicy(f.environment);
+    const misconfiguredCatalog = misconfigured.catalog();
+    assert.deepEqual(misconfiguredCatalog.models.map(m => m.id), [TEST_MODELS[0].id]);
+    assert.equal(misconfiguredCatalog.omittedEntries, 5);
+    assert.deepEqual(misconfigured.ignoredModels, []);
+    assert.ok(misconfigured.diagnostics.some(d => d.includes("Virtual/non-chat model not permitted: virtual/router:medium")));
+    assert.ok(misconfigured.diagnostics.some(d => d.includes("Virtual/non-chat model not permitted: media/painter:medium")));
+    assert.ok(misconfigured.diagnostics.some(d => d.includes("Unavailable provider extension for claude/claude-opus-5-5:high")));
+    assert.ok(misconfigured.diagnostics.some(d => d.includes("Unavailable provider extension for custom/local:high")));
+    assert.throws(() => misconfigured.compile(f.cwd, { model: "claude/claude-opus-5-5:high", tools: [] }), /not in the extensions allowlist/);
+    assert.throws(() => misconfigured.compile(f.cwd, { model: "custom/local:high", tools: [] }), /mapped file does not exist/);
+  } finally { f.cleanup(); }
+});
+
+test("startup skips warning toast for unavailable models alone, warns for unloaded extensions, and /subagents diagnostics lists ignored models", async () => {
+  const runStart = async (policyJson: unknown) => {
+    const f = fixture();
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = f.environment.agentDir;
+    const hooks = new Map<string, Function[]>();
+    const commands = new Map<string, { handler: (args: string, ctx: ExtensionContext) => Promise<void> }>();
+    const notifications: { message: string; level: string }[] = [];
+    try {
+      f.put(f.global, policyJson);
+      const ctx = {
+        cwd: f.cwd,
+        mode: "rpc",
+        hasUI: true,
+        isProjectTrusted: () => true,
+        isIdle: () => true,
+        hasPendingMessages: () => false,
+        sessionManager: { getSessionId: () => "startup-toast-test", getEntries: () => [] },
+        modelRegistry: {
+          getAvailable: () => [{
+            provider: "test", id: "stub", name: "stub", api: "openai-responses", baseUrl: "",
+            reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 32000, maxTokens: 1000,
+          }],
+          getRegisteredProviderIds: () => [],
+        },
+        ui: {
+          setStatus() {},
+          notify(message: string, level: string) { notifications.push({ message, level }); },
+        },
+      } as unknown as ExtensionContext;
+      asHost("cli", () => {
+        subagents({
+          registerFlag() {},
+          getFlag() { return false; },
+          on(name: string, handler: Function) { hooks.set(name, [...hooks.get(name) ?? [], handler]); },
+          registerTool() {},
+          registerCommand(name: string, def: { handler: (args: string, ctx: ExtensionContext) => Promise<void> }) { commands.set(name, def); },
+          getCommands() { return []; },
+          getAllTools() { return []; },
+          sendMessage() {},
+        } as unknown as ExtensionAPI);
+        for (const handler of hooks.get("session_start") ?? []) handler({}, ctx);
+      });
+      const startup = [...notifications];
+      notifications.length = 0;
+      await commands.get("subagents")!.handler("diagnostics", ctx);
+      const diagnostics = [...notifications];
+      for (const handler of hooks.get("session_shutdown") ?? []) await handler({}, ctx);
+      return { startup, diagnostics };
+    } finally {
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+      f.cleanup();
+    }
+  };
+
+  const modelsOnly = await runStart({
+    version: 1,
+    models: [{ id: "test/stub:off" }, { id: "test/stub:high" }, { id: "anthropic/missing:medium" }],
+    tools: ["read"],
+  });
+  assert.deepEqual(modelsOnly.startup, []);
+  assert.equal(modelsOnly.diagnostics.length, 1);
+  assert.equal(modelsOnly.diagnostics[0].level, "info");
+  assert.match(modelsOnly.diagnostics[0].message, /No policy diagnostics\./);
+  assert.match(modelsOnly.diagnostics[0].message, /Ignored unavailable models \(2\):\n  test\/stub:high \(unsupported thinking level\)\n  anthropic\/missing:medium \(model unavailable or unauthenticated\)/);
+
+  const dualListed = await runStart({
+    version: 1,
+    models: [
+      { id: "test/stub:off" },
+      { id: "claude/claude-opus-5-5:high" },
+      { id: "claude/claude-sonnet-5-5:high" },
+    ],
+    tools: ["read"],
+    extensions: ["loaded:claude-subscription"],
+    providerExtensions: { claude: "loaded:claude-subscription" },
+  });
+  assert.equal(dualListed.startup.length, 1);
+  assert.equal(dualListed.startup[0].level, "warning");
+  assert.match(dualListed.startup[0].message, /1 diagnostic\(s\)/);
+  assert.equal(dualListed.diagnostics.length, 1);
+  assert.equal(dualListed.diagnostics[0].level, "warning");
+  assert.match(dualListed.diagnostics[0].message, /loaded:claude-subscription/);
+  assert.match(dualListed.diagnostics[0].message, /Ignored unavailable models \(2\):\n  claude\/claude-opus-5-5:high \(model unavailable or unauthenticated\)\n  claude\/claude-sonnet-5-5:high \(model unavailable or unauthenticated\)/);
 });
 
 test("compile enforces exact composition, prompt modes, scoped directories and explicit resources", () => {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ignore unavailable models (unregistered models, missing authentication, or unsupported thinking levels) in `subagents.json` silently without diagnostics, `omittedEntries`, or startup warnings, matching the built-in menu. Disallowed virtual models, broken `providerExtensions` on available models, and missing tools/resources (including unloaded `loaded:<name>` entries in `extensions`) still report diagnostics; `/subagents diagnostics` lists ignored unavailable models as informational output on demand.
 - Native management tools require a direct TUI or RPC parent; native skills are no longer advertised under T3 Code. Peer tools require both policy grants. Check `subagent_catalog.features` for parent capabilities and `toolExtensions` for worker resource requirements.
 - Wrongly typed policy fields disable spawning instead of being treated as omitted. Workflow authorization checks effective worker grants before starting; approved runs can finish at the attempt limit. Wake intervals must be shorter than their duration bound, and an unconfirmed tick ends the loop without retry.
 
