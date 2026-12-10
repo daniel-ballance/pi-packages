@@ -86,12 +86,24 @@
       "description": "Long knowledge-work deliverables on backup capacity; says when it does not know. Avoid maths and recall-heavy questions. Very slow; return to ChatGPT when capacity allows. (AA 35, $6.18/task, ~16 min/task) Highest Grok entry; if still blocked, return evidence to the parent."
     },
     {
+      "id": "google-ai-ultra/gemini-4-hydrogen:low",
+      "description": "Google AI Ultra pool: the family least likely to guess. Its cheapest, fastest entry for lookups and triage where a wrong guess is costly. Avoid code changes and long deliverables. (AA 27, $0.37/task, ~1 min/task) Next: google-ai-ultra/gemini-4-hydrogen:medium."
+    },
+    {
+      "id": "google-ai-ultra/gemini-4-hydrogen:medium",
+      "description": "Multi-step API and tool workflows at low cost; says when it does not know. Not for hard code changes. (AA 41, $0.80/task, ~4 min/task) Next: google-ai-ultra/gemini-4-neon:low."
+    },
+    {
       "id": "google-ai-ultra/gemini-4-neon:low",
-      "description": "Google AI Ultra pool: multi-step API and tool workflows, and fact-finding where a wrong guess is costly. Says when it does not know. Weaker at code changes. (AA 44, $0.88/task, ~3 min/task) Next: google-ai-ultra/gemini-4-neon:medium."
+      "description": "API and tool workflows and fact-finding where a wrong guess is costly; says when it does not know. Weaker at code changes. (AA 44, $0.88/task, ~3 min/task) Next: google-ai-ultra/gemini-4-hydrogen:high."
+    },
+    {
+      "id": "google-ai-ultra/gemini-4-hydrogen:high",
+      "description": "Lowest guessing rate on the menu: tool workflows and fact-finding where an invented answer is costly. Middling at code changes. (AA 51, $1.87/task, ~8 min/task) Next: google-ai-ultra/gemini-4-neon:medium."
     },
     {
       "id": "google-ai-ultra/gemini-4-neon:medium",
-      "description": "Best entry for multi-step API and tool workflows and the least likely to guess. Weaker at code changes and long deliverables than Sol at similar cost. (AA 55, $1.90/task, ~8 min/task) Highest Google AI Ultra entry; if still blocked, return evidence to the parent."
+      "description": "Best entry for multi-step API and tool workflows; rarely guesses. Weaker at code changes and long deliverables than Sol at similar cost. (AA 55, $1.90/task, ~8 min/task) Highest Google AI Ultra entry; if still blocked, return evidence to the parent."
     }
   ],
   "tools": [

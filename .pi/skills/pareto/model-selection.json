@@ -26,8 +26,7 @@
   "realm": {
     "exclude": [
       "claude/claude-haiku",
-      "anthropic/claude-haiku",
-      "google-ai-ultra/gemini-4-hydrogen"
+      "anthropic/claude-haiku"
     ],
     "efforts": [
       { "match": "openai/gpt-6-luna", "min": "high", "max": "max" },

@@ -12,6 +12,7 @@
     "openai/gpt-6.2-astra",
     "openai/gpt-6-luna",
     "xai/grok-4.7",
+    "google-ai-ultra/gemini-4-hydrogen",
     "google-ai-ultra/gemini-4-neon",
     "google-ai-ultra/gemini-4-carbon"
   ],

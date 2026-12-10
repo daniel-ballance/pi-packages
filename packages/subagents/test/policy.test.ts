@@ -41,7 +41,7 @@ test("built-in policy offers Claude children exactly when loaded once and includ
   assert.ok(withProviders.models.some(model => model.id === "google-ai-ultra/gemini-4-neon:low"));
   assert.ok(withProviders.models.some(model => model.id === "google-ai-ultra/gemini-4-neon:medium"));
   const outside = withProviders.models.map(model => model.id).filter(id => {
-    if (/haiku|gpt-6-astra|carbon|argon|hydrogen/.test(id)) return true;
+    if (/haiku|gpt-6-astra|carbon|argon/.test(id)) return true;
     if (/^(openai|openai-codex)\/gpt-6-luna:/.test(id)) return !/:(high|xhigh|max)$/.test(id);
     if (/^(openai|openai-codex)\/gpt-6\.2-astra:/.test(id)) return !/:(low|medium|high|xhigh)$/.test(id);
     if (/^(openai-codex|openai)\//.test(id)) return !/:(low|medium|high|xhigh|max)$/.test(id);
