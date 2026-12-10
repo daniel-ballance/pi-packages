@@ -51,7 +51,7 @@ The highest-priority existing configuration wins, as a **whole-file replacement*
 
 No merging or upward directory search. Reload Pi to pick up configuration edits. Resource/model availability is rechecked on catalog requests, spawn and resume. An invalid selected file disables new spawning/resumption instead of falling back to broader defaults. Listing, reading, aborting and closing tracked children remain available. Untrusted project configuration is ignored with a user-facing diagnostic.
 
-The built-in policy applies only when no `subagents.json` exists. It is a menu across common providers so cross-family delegation works with no setup; entries you cannot reach are dropped without a diagnostic. When this parent loaded `claude-subscription` from exactly one file, it also offers that provider's Claude models with `"extensions": ["loaded:claude-subscription"]` and `"providerExtensions": {"claude": "loaded:claude-subscription"}`. When this parent loaded `antigravity-provider` from exactly one file, it also offers Gemini 4 Neon (`low`, `medium`) with `"extensions": ["loaded:antigravity-provider"]` and `"providerExtensions": {"antigravity": "loaded:antigravity-provider"}`. That map selects the extension for those children so a spawn can omit it from `extensions`. Likewise, when exactly one `todo` extension is loaded, the built-in policy offers `loaded:todo` as a selectable extension. Without those extensions the fallback is:
+The built-in policy applies only when no `subagents.json` exists. It is a menu across common providers so cross-family delegation works with no setup; entries you cannot reach are dropped without a diagnostic. When this parent loaded `claude-subscription` from exactly one file, it also offers that provider's Claude models with `"extensions": ["loaded:claude-subscription"]` and `"providerExtensions": {"claude": "loaded:claude-subscription"}`. That map selects the extension for those children so a spawn can omit it from `extensions`. Likewise, when exactly one `todo` extension is loaded, the built-in policy offers `loaded:todo` as a selectable extension. Without those extensions the fallback is:
 
 ```json
 {
@@ -66,7 +66,9 @@ The built-in policy applies only when no `subagents.json` exists. It is a menu a
     {"id": "openai/gpt-6.2-sol:high", "description": "Strong general model (API key)."},
     {"id": "xai/grok-4.7:high", "description": "Code work. Grok stops at high."},
     {"id": "anthropic/claude-opus-5-5:high", "description": "Judgment and prose. Claude stops at high."},
-    {"id": "anthropic/claude-sonnet-5-5:high", "description": "Cheaper Claude reviewer."}
+    {"id": "anthropic/claude-sonnet-5-5:high", "description": "Cheaper Claude reviewer."},
+    {"id": "google-ai-ultra/gemini-4-neon:low", "description": "Fast Gemini 4 Neon model (Google AI Ultra)."},
+    {"id": "google-ai-ultra/gemini-4-neon:medium", "description": "Strong Gemini 4 model; Neon stops at medium (Google AI Ultra)."}
   ],
   "tools": ["read", "bash", "edit", "write", "grep", "find", "ls", "todo"],
   "extensions": [],

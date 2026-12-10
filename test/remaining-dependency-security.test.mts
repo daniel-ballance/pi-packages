@@ -25,6 +25,8 @@ function assertSafe(name: string, version: unknown, source: string): void {
     assert.ok(major === 10 && (minor > 7 || (minor === 7 && patch >= 1)), `${source}: ip-address requires >=10.7.1`);
   } else if (name === "proxy-addr") {
     assert.ok(major === 2 && (minor > 0 || patch >= 8), `${source}: proxy-addr requires >=2.0.8`);
+  } else if (name === "cross-spawn") {
+    assert.ok(major === 7 && (minor > 1 || (minor === 1 && patch >= 2)), `${source}: cross-spawn requires >=7.1.2 (GHSA-ghv9-86vm-4v8m)`);
   } else {
     assert.equal(name, "undici");
     assert.ok((major === 8 && (minor > 10 || (minor === 10 && patch >= 2))) ||
@@ -39,7 +41,7 @@ async function assertLock(path: string): Promise<number> {
   const entries: [string, unknown][] = Object.entries(lock.packages);
   let count = 0;
   for (const [location, entry] of entries) {
-    const name = ["@modelcontextprotocol/sdk", "undici", "fast-uri", "ip-address", "proxy-addr"]
+    const name = ["@modelcontextprotocol/sdk", "undici", "fast-uri", "ip-address", "proxy-addr", "cross-spawn"]
       .find((candidate: string): boolean => location.endsWith(`node_modules/${candidate}`));
     if (name === undefined) continue;
     assert.ok(typeof entry === "object" && entry !== null && "version" in entry);
@@ -63,7 +65,7 @@ test("pnpm graph excludes vulnerable MCP SDK and undici versions", async (): Pro
   const text = await readFile(join(root, "pnpm-lock.yaml"), "utf8");
   const start = text.indexOf("\npackages:\n");
   assert.ok(start >= 0, "pnpm package graph must be present");
-  const entries = [...text.slice(start).matchAll(/^ {2}(?:'(@modelcontextprotocol\/sdk)@([^':()]+)(?:[^']*)'|(undici|fast-uri|ip-address|proxy-addr)@([^:()]+)(?:[^:]*)):/gm)];
+  const entries = [...text.slice(start).matchAll(/^ {2}(?:'(@modelcontextprotocol\/sdk)@([^':()]+)(?:[^']*)'|(undici|fast-uri|ip-address|proxy-addr|cross-spawn)@([^:()]+)(?:[^:]*)):/gm)];
   assert.ok(entries.length > 0);
   for (const item of entries) assertSafe(item[1] ?? item[3] ?? "", item[2] ?? item[4], "pnpm graph");
 });

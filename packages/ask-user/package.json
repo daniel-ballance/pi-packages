@@ -17,7 +17,7 @@
     ]
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "check": "tsc --noEmit",
@@ -28,11 +28,11 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^1.7.0",
-    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-ai": "^1.9.0",
+    "@earendil-works/pi-coding-agent": "^1.9.0",
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
-    "typebox": "^1.4.7",
+    "typebox": "^1.4.8",
     "typescript": "^7.0.2"
   }
 }

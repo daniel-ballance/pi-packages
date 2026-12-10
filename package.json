@@ -16,7 +16,6 @@
   },
   "piBundle": [
     "packages/claude-subscription",
-    "packages/antigravity-provider",
     "packages/subagents",
     "packages/todo",
     "packages/ask-user",
@@ -27,7 +26,6 @@
   "pi": {
     "extensions": [
       "./packages/claude-subscription/extensions/claude-subscription/index.ts",
-      "./packages/antigravity-provider/extensions/antigravity-provider/index.ts",
       "./packages/subagents/extensions/subagents/index.ts",
       "./packages/todo/extensions/todo/index.ts",
       "./packages/ask-user/extensions/ask-user/index.ts",

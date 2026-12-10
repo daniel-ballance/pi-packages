@@ -11,7 +11,7 @@
     "prompts": ["./prompts/**/*.md"],
     "themes": ["./themes/**/*.json"]
   },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.19.0" },
   "scripts": {
     "check": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
@@ -22,11 +22,11 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@earendil-works/pi-tui": "^1.7.0",
+    "@earendil-works/pi-coding-agent": "^1.9.0",
+    "@earendil-works/pi-tui": "^1.9.0",
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "typebox": "^1.4.7"
+    "typebox": "^1.4.8"
   }
 }

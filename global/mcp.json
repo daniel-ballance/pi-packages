@@ -1,16 +1,17 @@
 {
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
   "mcpServers": {
     "playwright": {
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "@playwright/mcp@latest", "--headless", "--executable-path", "/usr/bin/chromium"],
-      "protocol": "2025-11-25",
-      "toolLoading": "deferred"
+      "protocol": "auto",
+      "exposure": "deferred"
     },
     "context7": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp",
-      "protocol": "2025-11-25"
+      "protocol": "auto"
     }
   }
 }

@@ -1,8 +1,8 @@
 # pi-packages
 
-The repository root is one Pi package. It loads eight packages: `claude-subscription`,
-`antigravity-provider`, `subagents`, `todo`, `ask-user`, `computer-use`, `self-reload`,
-and `t3-agent`. Each package keeps its own tests.
+The repository root is one Pi package. It loads seven packages: `claude-subscription`,
+`subagents`, `todo`, `ask-user`, `computer-use`, `self-reload`, and `t3-agent`. Each
+package keeps its own tests.
 
 ## Language
 
