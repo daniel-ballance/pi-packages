@@ -12,7 +12,7 @@ REALM_EXCLUDE = tuple(MODEL_SELECTION["realm"]["exclude"])
 REALM_EFFORTS = tuple(
     (rule["match"], rule["min"], rule["max"]) for rule in MODEL_SELECTION["realm"]["efforts"]
 )
-PARENT_ONLY = ("claude-fable", "-astra", "-carbon")
+PARENT_ONLY = ("gpt-6-astra", "-carbon")
 
 
 def rule_for(model):
@@ -40,24 +40,38 @@ class ModelPolicyTest(unittest.TestCase):
     def test_rules_cap_floor_exclude_and_reserve(self):
         self.assertEqual(
             outside_realm([
-                "openai-codex/gpt-6-luna:max", "openai-codex/gpt-6.2-sol:max", "openai/gpt-6.2-sol:max",
-                "openai-codex/gpt-6-luna:low", "claude/claude-opus-5-5:xhigh", "anthropic/claude-opus-5-5:max",
+                "openai/gpt-6-luna:high", "openai/gpt-6-luna:max", "openai/gpt-6.2-sol:max",
+                "openai-codex/gpt-6-luna:high", "openai-codex/gpt-6.2-sol:max",
+                "openai/gpt-6-luna:low", "openai/gpt-6-luna:medium", "openai-codex/gpt-6-luna:medium",
+                "openai/gpt-6.2-astra:high", "openai/gpt-6.2-astra:xhigh",
+                "openai/gpt-6.2-astra:max", "openai-codex/gpt-6.2-astra:max",
+                "openai/gpt-6-astra:high",
+                "claude/claude-fable-5-2:low", "claude/claude-fable-5-2:medium",
+                "claude/claude-fable-5-2:high", "anthropic/claude-fable-5-2:high",
+                "claude/claude-opus-5-5:xhigh", "anthropic/claude-opus-5-5:max",
                 "xai/grok-4.7:low", "xai/grok-4.7:xhigh", "claude/claude-haiku-5-5:high",
-                "claude/claude-fable-5-2:low", "google/gemini-3.1-pro:high", "openai-codex/gpt-6.2-astra:max",
-                "openai-codex/gpt-6.3-astra:high",
+                "google/gemini-3.1-pro:high",
                 "google-ai-ultra/gemini-4-neon:low", "google-ai-ultra/gemini-4-neon:medium",
                 "google-ai-ultra/gemini-4-hydrogen:low", "google-ai-ultra/gemini-4-hydrogen:high",
                 "google-ai-ultra/gemini-4-neon:high", "google-ai-ultra/gemini-4-neon:xhigh",
-                "google-ai-ultra/gemini-4-neon:max", "google-ai-ultra/gemini-4-carbon:high",
+                "google-ai-ultra/gemini-4-neon:max",
+                "google-ai-ultra/gemini-4-carbon:low", "google-ai-ultra/gemini-4-carbon:medium",
+                "google-ai-ultra/gemini-4-carbon:high",
                 "google-ai-ultra/gemini-3.5-flash-lite:high",
             ]),
             [
-                "openai-codex/gpt-6-luna:low", "claude/claude-opus-5-5:xhigh", "anthropic/claude-opus-5-5:max",
-                "xai/grok-4.7:xhigh", "claude/claude-haiku-5-5:high", "claude/claude-fable-5-2:low",
-                "google/gemini-3.1-pro:high", "openai-codex/gpt-6.2-astra:max", "openai-codex/gpt-6.3-astra:high",
+                "openai/gpt-6-luna:low", "openai/gpt-6-luna:medium", "openai-codex/gpt-6-luna:medium",
+                "openai/gpt-6.2-astra:max", "openai-codex/gpt-6.2-astra:max",
+                "openai/gpt-6-astra:high",
+                "claude/claude-fable-5-2:high", "anthropic/claude-fable-5-2:high",
+                "claude/claude-opus-5-5:xhigh", "anthropic/claude-opus-5-5:max",
+                "xai/grok-4.7:xhigh", "claude/claude-haiku-5-5:high",
+                "google/gemini-3.1-pro:high",
                 "google-ai-ultra/gemini-4-hydrogen:low", "google-ai-ultra/gemini-4-hydrogen:high",
                 "google-ai-ultra/gemini-4-neon:high", "google-ai-ultra/gemini-4-neon:xhigh",
-                "google-ai-ultra/gemini-4-neon:max", "google-ai-ultra/gemini-4-carbon:high",
+                "google-ai-ultra/gemini-4-neon:max",
+                "google-ai-ultra/gemini-4-carbon:low", "google-ai-ultra/gemini-4-carbon:medium",
+                "google-ai-ultra/gemini-4-carbon:high",
                 "google-ai-ultra/gemini-3.5-flash-lite:high",
             ],
         )

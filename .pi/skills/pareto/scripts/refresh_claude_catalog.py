@@ -22,7 +22,7 @@ from pathlib import Path
 
 from pareto.evidence import write_private
 
-PROVIDER = "claude-subscription"
+PROVIDER = "claude"
 DEFAULT_STORE = Path.home() / ".pi" / "agent" / "models-store.json"
 
 

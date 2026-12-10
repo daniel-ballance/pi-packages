@@ -123,7 +123,7 @@ def store(tmp_path: Path, checked: int) -> Path:
         json.dumps(
             {
                 "other": {"checkedAt": 5, "models": []},
-                "claude-subscription": {
+                "claude": {
                     "checkedAt": checked,
                     "models": [{"id": "claude-old"}],
                 },
@@ -136,7 +136,7 @@ def store(tmp_path: Path, checked: int) -> Path:
 def fake_pi(tmp_path: Path, path: Path, refreshes: bool) -> str:
     body = (
         "data = json.loads(store.read_text())\n"
-        "data['claude-subscription'] = {'checkedAt': 99, "
+        "data['claude'] = {'checkedAt': 99, "
         "'models': [{'id': 'claude-new'}, {'id': 'claude-old'}]}\n"
         "store.write_text(json.dumps(data))\n"
         if refreshes
@@ -165,7 +165,7 @@ def test_catalog_refresh_backs_up_ages_and_waits_for_the_rewrite(
     assert capsys.readouterr().out.split() == ["claude-new", "claude-old"]
     assert (backup / "models-store.before.json").read_bytes() == before
     data = json.loads(path.read_text())
-    assert data["claude-subscription"]["checkedAt"] == 99
+    assert data["claude"]["checkedAt"] == 99
     assert data["other"] == {"checkedAt": 5, "models": []}
 
 
@@ -178,13 +178,13 @@ def test_catalog_refresh_reports_a_pi_that_never_refreshes(
 
     assert refresh_catalog.main(arguments) == 1
     assert "was not refreshed within 1s" in capsys.readouterr().err
-    assert json.loads(path.read_text())["claude-subscription"]["checkedAt"] == 0
+    assert json.loads(path.read_text())["claude"]["checkedAt"] == 0
     assert (path.stat().st_mode & 0o777) == 0o600
 
 
 def test_catalog_refresh_refuses_a_store_without_the_provider(tmp_path: Path) -> None:
     path = tmp_path / "models-store.json"
     path.write_text(json.dumps({"xai": {"checkedAt": 1}}))
-    with pytest.raises(ValueError, match="no claude-subscription entry"):
+    with pytest.raises(ValueError, match="no claude entry"):
         refresh_catalog.main([str(tmp_path), "--store", str(path)])
     assert not (tmp_path / "models-store.before.json").exists()
