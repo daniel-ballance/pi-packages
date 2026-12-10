@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,19 @@ REALM_EFFORTS = tuple(
     (rule["match"], rule["min"], rule["max"]) for rule in MODEL_SELECTION["realm"]["efforts"]
 )
 PARENT_ONLY = ("gpt-6-astra", "-carbon")
+# The description contract in .pi/skills/pareto/references/descriptions.md;
+# .pi/skills/pareto/scripts/describe_models.py writes the same shape.
+DESCRIPTION = re.compile(
+    r"^(?P<role>\S.*\.) \(AA [^()]+\) "
+    r"(?:Next: (?P<next>\S+)\.|Highest \S[^;]* entry; if still blocked, return evidence to the parent\.)$"
+)
+ROLE_LIMIT = 220
+ANALYSIS_WORDS = re.compile(r"dominat|frontier|pareto|realm|ladder|percentile|TODO", re.IGNORECASE)
+POOL_OF = {
+    provider: pool["id"]
+    for pool in MODEL_SELECTION["subscriptionPools"]
+    for provider in pool["providers"]
+}
 
 
 def rule_for(model):
@@ -78,6 +92,28 @@ class ModelPolicyTest(unittest.TestCase):
 
     def test_subagent_menu_is_inside_the_realm(self):
         self.assertEqual(outside_realm(model["id"] for model in read("subagents.json")["models"]), [])
+
+    def test_subagent_descriptions_follow_the_contract(self):
+        models = read("subagents.json")["models"]
+        pools = [POOL_OF[model["id"].split("/", 1)[0]] for model in models]
+        problems = []
+        for index, model in enumerate(models):
+            match = DESCRIPTION.match(model.get("description", ""))
+            if not match:
+                problems.append(f"{model['id']}: not '<role> (AA ...) Next: <id>.' or 'Highest ... entry; ...'")
+                continue
+            role = match.group("role")
+            if len(role) > ROLE_LIMIT:
+                problems.append(f"{model['id']}: role is {len(role)} characters (limit {ROLE_LIMIT})")
+            if ANALYSIS_WORDS.search(role) or "/" in role:
+                problems.append(f"{model['id']}: role uses analysis words or a model id")
+            same_pool_next = index + 1 < len(models) and pools[index + 1] == pools[index]
+            expected = models[index + 1]["id"] if same_pool_next else None
+            if match.group("next") != expected:
+                problems.append(f"{model['id']}: next step should be {expected or 'Highest ... entry'}")
+        if len(set(pools)) != len([pool for index, pool in enumerate(pools) if index == 0 or pools[index - 1] != pool]):
+            problems.append("each pool's entries must be contiguous")
+        self.assertEqual(problems, [])
 
     def test_scoped_models_are_realm_families(self):
         self.assertEqual([model for model in read("settings.json")["enabledModels"] if rule_for(model) is None], [])

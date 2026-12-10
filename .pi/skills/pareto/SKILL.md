@@ -13,8 +13,8 @@ Resolve relative paths from this skill directory (`.pi/skills/pareto`). All comm
 ## Supporting files
 
 - **Configuration:** [`model-selection.json`](model-selection.json) (realm, subscription pools, parent-only models, ladders, tolerances, budgets).
-- **References:** [frontier analysis](references/frontier-analysis.md), [model research](references/model-research.md), [glossary](references/glossary.md).
-- **Scripts:** [`scripts/make_mappings.py`](scripts/make_mappings.py), [`scripts/aa-names.json`](scripts/aa-names.json), [`scripts/refresh_claude_catalog.py`](scripts/refresh_claude_catalog.py).
+- **References:** [frontier analysis](references/frontier-analysis.md), [model research](references/model-research.md), [menu descriptions](references/descriptions.md), [glossary](references/glossary.md).
+- **Scripts:** [`scripts/make_mappings.py`](scripts/make_mappings.py), [`scripts/aa-names.json`](scripts/aa-names.json), [`scripts/refresh_claude_catalog.py`](scripts/refresh_claude_catalog.py), [`scripts/describe_models.py`](scripts/describe_models.py).
 - **History:** frozen baselines ([decisions](history/decisions.md), [experience](history/experience.md)) and dated refresh records ([2026-10-27](history/2026-10-27-refresh.md), [2026-11-10](history/2026-11-10-refresh.md), [2026-11-13](history/2026-11-13-refresh.md), [2026-11-25](history/2026-11-25-refresh.md), [2026-12-09](history/2026-12-09-refresh.md), [2026-12-10](history/2026-12-10-refresh.md)).
 
 ## Standing policy
@@ -29,7 +29,7 @@ Resolve relative paths from this skill directory (`.pi/skills/pareto`). All comm
 
 - Pi and Claude Code: `mise upgrade`. The running shell keeps the old tool paths, so read versions with `mise current`. Pi's release notes (`gh release view -R earendil-works/pi`) name the models each release adds.
 - Pi Packages (Node/TS): `node scripts/update-dependencies.mjs`. The Claude Agent SDK it updates decides which Claude models `claude-subscription` can list.
-- Pareto (Python): inside `scripts/pareto`, run `uv lock --upgrade && uv sync --locked`, raise lower bounds in `pyproject.toml` to what resolved, and verify with `./scripts/check.sh`.
+- Pareto (Python): inside `scripts/pareto`, run `uv lock --upgrade && uv sync --locked`, raise lower bounds in `pyproject.toml` to what resolved, and verify with `./scripts/check.sh`. Then run `uv run --locked playwright install --only-shell chromium`: each Playwright release needs its own browser build, which step 5 uses to read AA's model pages.
 
 **Done when** `pi --version` is the newest release on `gh release list -R earendil-works/pi`, `node scripts/update-dependencies.mjs --check` reports every spec at npm latest, and `./scripts/check.sh` passes.
 
@@ -61,13 +61,23 @@ Run `pareto analyze` with `--policy` set to the live `~/.pi/agent/subagents.json
 
 ## 5. Apply and record in one PR
 
-- `global/subagents.json`: update the `models` array. The menu is each pool's ladder. Each description says when to choose the entry and what comes next.
+- `global/subagents.json`: update the `models` array. The menu is each pool's ladder. Follow [menu descriptions](references/descriptions.md): read AA's per-evaluation scores with `describe_models.py read`, draft the menu with `describe_models.py draft`, rewrite the roles under its contract, and confirm a second `draft` run reproduces the file.
 - Built-in menu: `packages/subagents/extensions/subagents/src/policy.ts`, its `README.md` copy, and `packages/subagents/test/policy.test.ts` offer the newest model of each family, inside the realm and never a parent-only model.
 - Scoped models: in `global/settings.json` `enabledModels`, replace each superseded model with its successor, and list only realm families, parent-only models included. Pi writes this file while running, so commit only your lines and keep the live file's other edits.
-- Refresh record: write a dated record under `history/` (e.g. `history/YYYY-MM-DD-refresh.md`) beside the frozen [decisions](history/decisions.md) and [experience](history/experience.md) files. Name the run directory, copy every number from `analysis/report.json` (never from memory), and link the new record from this `SKILL.md`.
+- Refresh record: write a dated record under `history/` (e.g. `history/YYYY-MM-DD-refresh.md`) beside the frozen [decisions](history/decisions.md) and [experience](history/experience.md) files. Name the run directory, copy every number from `analysis/report.json` and `descriptions/aa-evals.json` (never from memory), and link the new record from this `SKILL.md`. Add any new lesson to the list below.
 
 Run `./scripts/check.sh`, push, open the PR, and merge with `gh pr merge --merge --admin`. Then sync the main checkout (`~/Code/pi-packages`), preserving Pi's live edits in `global/settings.json` per `AGENTS.md`, run `npm install --ignore-scripts`, `bash global/link.sh`, `python3 -B -m unittest discover -s global/tests`, and `pi update git:github.com/daniel-ballance/pi-packages` if installed from GitHub.
 
 **Done when** the PR is merged, local `main` equals `origin/main`, and `pi --list-models` shows the new state.
 
 **Reply:** the changes made, PR link, run directory, contrary evidence, and open decisions.
+
+## Lessons learned
+
+Add a line here whenever a refresh teaches something the next run needs.
+
+- **Descriptions need evidence and a contract.** A one-line rule produced roles that repeated analysis words and gave no cost or pool guidance. Use [menu descriptions](references/descriptions.md); its test fails a role that breaks the contract.
+- **Per-evaluation scores come from AA's model pages, not the Free API.** The Free API returns only the composite and capability indexes. `describe_models.py read` uses Playwright on `/models/<aaSlug>`; the leaderboard page drops superseded releases. Details are under the lessons in [menu descriptions](references/descriptions.md).
+- **Use the `uv` that mise manages.** PATH can hold an older `uv` than `scripts/pareto` requires; use `UV="$(mise which uv)"`.
+- **Pi writes the live settings.** Commit only your lines of `global/settings.json`, and restore Pi's edits when syncing `main` (see `AGENTS.md`).
+- **The Claude catalog is cached.** `pi update --models` does not refresh extension providers; use `refresh_claude_catalog.py` (step 2) when the account gains a model without an Agent SDK change.
