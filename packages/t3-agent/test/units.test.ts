@@ -315,6 +315,11 @@ test("the prompt section states mode, workspace, loadout and open handles", () =
   assert.match(buildSection({ mode: "auto-accept-edits", active: 0 }), /auto-accept edits\. The bridge accepts edit and write without approval/);
   assert.match(buildSection({ mode: "full-access", active: 0, workspace: { root: "/r", branch: "main", upstream: "origin/main", linked: false, t3Managed: false } }),
     /the repository's main checkout\. Other T3 threads may share it/);
+  const codemodeOnly = buildSection({ mode: "full-access", active: 3, codemodeOnly: true, toolSearch: false });
+  assert.match(codemodeOnly, /Look up deferred T3 tools with `await api\(\{ query, namespace: "t3-code" \}\)` inside codemode scripts/);
+  assert.doesNotMatch(codemodeOnly, /tool_search/);
+  assert.deepEqual(desiredTools({ loadout: "standard", extra: ["t3_worktree_status"], mode: "approval-required", ledger: new Ledger(), allTools: tools, codemodeOnly: true }),
+    ["grep", "find", "ls"]);
 });
 
 test("readWorkspace reports a T3 worktree from git", async () => {

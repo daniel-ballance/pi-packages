@@ -94,7 +94,11 @@
     "bash",
     "edit",
     "write",
-    "todo"
+    "todo",
+    "codemode"
+  ],
+  "alwaysTools": [
+    "codemode"
   ],
   "extensions": [
     "loaded:claude-subscription",

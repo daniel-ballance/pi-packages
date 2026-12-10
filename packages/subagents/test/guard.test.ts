@@ -85,6 +85,9 @@ test("all ten subagent tools are registered directly", async () => {
     "subagent_wait",
   ]);
   assert.equal(tools.length, 10);
+  for (const tool of tools) {
+    assert.ok((tool as { outputSchema?: unknown }).outputSchema, `${tool.name} declares outputSchema for codemode`);
+  }
 });
 
 test("agent-facing spawn schema has no raw argument, executable or environment escape hatch", async () => {

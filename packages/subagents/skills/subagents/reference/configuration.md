@@ -24,7 +24,7 @@ The tool allowlist below governs children. All ten parent management tools are r
 |---|---|
 | `version` | Required, currently `1`. |
 | `models` | Required array of `{ "id": "provider/model:thinking", "description": "optional guidance" }`. Exact identities, no aliases/fallbacks; entries whose model, authentication, or thinking level is currently unavailable are ignored silently without diagnostics or startup warnings (inspectable on demand via `/subagents diagnostics`). |
-| `tools` | Allowed tool names; omitted means none. Spawn still chooses an explicit subset. `subagent_*` tools are never permitted in children. |
+| `tools` | Allowed tool names; omitted means none. Spawn still chooses an explicit subset. `subagent_*` tools are never permitted in children. Selecting `codemode` automatically loads `builtin:codemode` for that child. |
 | `extensions`, `skills`, `promptTemplates`, `themes` | Allowed explicit resource **files**; omitted means none. Extensions also accept `loaded:<name>` (below). Not packages, globs, or directories. |
 | `alwaysExtensions`, `alwaysTools` | Entries from `extensions`/`tools` (same strings) added to every child's composition without a parent selection; omitted means none. An always-loaded extension's tools stay inactive unless also selected or listed in `alwaysTools`. Any unavailable always-on entry disables spawning (see diagnostics). |
 | `systemPrompt`, `appendSystemPrompt` | Allow replacing/appending system-prompt text; omitted means false. Omit both spawn arguments to keep Pi's normal prompt behavior. |

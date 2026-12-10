@@ -14,6 +14,10 @@ export interface PromptState {
   workspace?: Workspace;
   /** Public T3 tools active in Pi, even when codemode hides their declarations. */
   active: number;
+  /** Whether `tool_search` is active to declare deferred tools for direct calls. */
+  toolSearch?: boolean;
+  /** Whether Pi is running in `codemode.mode: "only"` with `codemode` active. */
+  codemodeOnly?: boolean;
   ledger?: string;
 }
 
@@ -49,7 +53,9 @@ export function buildSection(state: PromptState): string {
     permissionLine(state.mode),
     workspaceLine(state.workspace),
     "- After you open a pull request, call `link_pull_request` so T3 tracks it with this thread, or `watch_pull_request` when you will handle its checks and reviews.",
-    `- Active T3 tools: ${state.active}. Use \`tool_search\` to declare deferred tools for direct calls, or \`await api({ query, namespace: "t3-code" })\` inside codemode scripts; the \`t3-code\` skill maps jobs to T3 tools.`,
+    `- Active T3 tools: ${state.active}. ${state.codemodeOnly || state.toolSearch === false
+      ? 'Look up deferred T3 tools with `await api({ query, namespace: "t3-code" })` inside codemode scripts; the `t3-code` skill maps jobs to T3 tools.'
+      : 'Use `tool_search` to declare deferred tools for direct calls, or `await api({ query, namespace: "t3-code" })` inside codemode scripts; the `t3-code` skill maps jobs to T3 tools.'}`,
     "- For T3 delegation, wherever the bridge says to use your native tool, use `delegate_task`: it is your subagent tool for every child, your own provider included. Pass `mode:\"wait\"` only when this turn needs the result; otherwise use `mode:\"async\"`, end the turn, and let completion wake you.",
   ].filter((line): line is string => line !== undefined);
   if (state.ledger) {

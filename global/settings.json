@@ -19,8 +19,10 @@
     "../../Code/pi-packages"
   ],
   "defaultTools": [
-    "+codemode",
-    "+tool_search"
+    "+codemode"
   ],
+  "codemode": {
+    "mode": "only"
+  },
   "tuiMode": "fullscreen"
 }

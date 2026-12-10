@@ -80,7 +80,7 @@ const TaskParameters = Type.Object({
   effort: Type.Optional(stringEnum(["low", "medium", "high", "xhigh", "max"], { description: "Reasoning effort. Default: Claude Code's own." })),
   cwd: Type.Optional(Type.String({ description: "Working directory for the task. Default: Pi's working directory." })),
   resume: Type.Optional(Type.String({
-    description: "Claude Code session id from the end of an earlier claude_code result. Continues that session with its history; task is the next instruction.",
+    description: "Claude Code session id from an earlier claude_code result (result.sessionId in codemode, or the final line of text). Continues that session with its history; task is the next instruction.",
   })),
   maxTurns: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: `Model round trips before Claude Code is stopped. Default: ${DEFAULT_MAX_TURNS}.` })),
 });
@@ -778,14 +778,14 @@ export function registerClaudeCode(pi: ExtensionAPI, host: ClaudeCodeHost): void
       "The result is Claude Code's final report, not a transcript of what it did: say in the task what you need back.",
       "access sets what it may do: read (the default: read and search files, look things up on the web), edit (also edit files), full (also run shell commands).",
       "The user is asked to confirm edits, shell commands, web lookups and reads outside the working directory; without an interactive UI those are refused.",
-      "Every result ends with a line naming the Claude Code session id of that run. Pass that id as resume to continue the same session, with its history, on a follow-up task.",
+      "Every result carries the Claude Code session id of that run (result.sessionId in codemode scripts, or the final line in text output). Pass that id as resume to continue the same session, with its history, on a follow-up task.",
     ].join(" "),
     promptSnippet: "Delegate a self-contained task to Claude Code on the user's Claude plan; returns its final report and a session id to resume",
     promptGuidelines: [
       "Use claude_code for self-contained work that would otherwise fill this conversation with file contents or tool output: surveying unfamiliar code, a multi-file change with a clear specification, an independent second look. Do quick, small steps yourself.",
       "claude_code starts with none of this conversation. Put the goal, the constraints, the relevant paths and what the report must contain in task, and ask for the least access that does the job.",
       "claude_code returns a report, not a transcript. Check the claims that matter (read the diff, run the tests) before relying on them.",
-      "To continue delegated work, pass the session id from the end of the earlier claude_code result as resume instead of explaining the task again.",
+      "To continue delegated work, pass the earlier claude_code result's session id (result.sessionId in codemode, or the final text line) as resume instead of explaining the task again.",
     ],
     parameters: TaskParameters,
     outputSchema: TaskOutputSchema,

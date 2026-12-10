@@ -18,7 +18,7 @@ const T3_TOOLS = ["orchestrator_capabilities", "delegate_task", "task_status", "
 
 type Handler = (event: any, ctx: any) => any;
 
-function fixture(env: Record<string, string | undefined>, options: { branch?: unknown[]; sessionId?: string; parentSession?: string; exec?: Exec; active?: string[]; t3Tools?: string[]; direct?: Set<string>; excluded?: Set<string> } = {}) {
+function fixture(env: Record<string, string | undefined>, options: { branch?: unknown[]; sessionId?: string; parentSession?: string; exec?: Exec; active?: string[]; t3Tools?: string[]; direct?: Set<string>; excluded?: Set<string>; settings?: Record<string, unknown> } = {}) {
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, any>();
   const appended: unknown[][] = [];
@@ -37,6 +37,7 @@ function fixture(env: Record<string, string | undefined>, options: { branch?: un
       ...["read", "bash", "edit", "write", "grep", "find", "ls"].map(name => ({ name, exposure: "direct", sourceInfo: { source: "builtin", path: `builtin:${name}` } })),
     ],
     getActiveTools: () => [...active],
+    getSettings: () => options.settings ?? {},
     setActiveTools: (names: string[]) => { active = names.filter(name => !options.excluded?.has(name)); },
     appendEntry: (customType: string, data: unknown) => {
       appended.push([customType, data]);
@@ -665,12 +666,35 @@ test("codemode-only reports T3 tools as active even though none are declared", a
     declared: tools, callable: tools, getExposure: () => "direct", getNamespace: () => undefined, getPromptGuidelines: () => [],
   });
   assert.deepEqual(hiddenDeclarations, tools.map(tool => tool.name));
-  const f = fixture(T3, { t3Tools: names, active: ["codemode", ...hiddenDeclarations] });
+  const f = fixture(T3, { t3Tools: names, active: ["codemode", ...hiddenDeclarations], settings: { codemode: { mode: "only" } } });
   await f.emit("session_start");
   const sections: Record<string, string> = {};
   await f.emit("before_agent_start", { systemPromptOptions: { sections, hiddenTools: hiddenDeclarations } });
   await f.commands.get("t3-agent").handler("status", f.ctx);
   for (const report of [sections.t3_agent!, String(f.notices.at(-1)![0])]) assert.match(report, /Active T3 tools: 3\b/);
+  assert.doesNotMatch(sections.t3_agent!, /Use `tool_search` to declare deferred tools/);
+  assert.match(sections.t3_agent!, /Look up deferred T3 tools with `await api\(\{ query, namespace: "t3-code" \}\)` inside codemode scripts/);
+});
+
+test("codemode-only leaves deferred T3 tools deferred while still activating supervised read-only built-ins and adapting reminders", async () => {
+  const f = fixture(
+    { ...T3, T3_PI_RUNTIME_MODE: "approval-required" },
+    {
+      active: ["codemode", "read", "bash", "mcp__t3-code__orchestrator_capabilities", "mcp__t3-code__delegate_task", "mcp__t3-code__task_status"],
+      settings: { codemode: { mode: "only" } },
+    },
+  );
+  await f.emit("session_start", { reason: "startup" });
+  for (const name of ["grep", "find", "ls"]) assert.ok(f.active().includes(name), `${name} stays active for approval-free script calls`);
+  for (const name of ["task_cancel", "html_render", "schedule_task"]) {
+    assert.ok(!f.active().includes(`mcp__t3-code__${name}`), `${name} stays deferred so codemode.mode: only does not leak direct declarations`);
+  }
+  const sections = await startTurn(f);
+  assert.doesNotMatch(sections.t3_agent!, /Use `tool_search` to declare deferred tools/);
+  await toolResult(f, "preview_open", { reuseExistingTab: false }, { tabId: "tab-cm", available: true, control: { owner: "agent", ownedByCaller: true } });
+  const settled = await f.emit("agent_before_settle", { outcome: "completed", entries: [] });
+  assert.equal(settled?.continue, true);
+  assert.match(settled.entries.at(-1).content, /tools\.mcp__t3_code__t3_preview_close` inside a codemode script/);
 });
 
 test("the prompt and status report actual active T3 counts for a partial or empty catalog", async () => {

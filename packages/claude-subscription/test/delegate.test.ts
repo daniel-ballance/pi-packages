@@ -497,6 +497,8 @@ test("claude_code refuses a managed gateway account, classifies permission decis
   assert.equal((decisions[2] as any).decisionClassification, "user_permanent");
   assert.equal((decisions[3] as any).decisionClassification, "config");
   assert.ok(h.tool.outputSchema, "claude_code declares an outputSchema for codemode");
+  assert.equal((h.tool as { exposure?: string }).exposure, undefined, "claude_code stays callable in codemode");
+  assert.match(h.tool.description, /result\.sessionId/);
   assert.equal((result as any).structuredContent?.status, "done");
   assert.equal((result as any).structuredContent?.report, "all checked");
   assert.equal((result as any).structuredContent?.sessionId, SESSION);

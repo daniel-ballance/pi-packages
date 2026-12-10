@@ -70,7 +70,7 @@ The built-in policy applies only when no `subagents.json` exists. It is a menu a
     {"id": "google-ai-ultra/gemini-4-neon:low", "description": "Fast Gemini 4 Neon model (Google AI Ultra)."},
     {"id": "google-ai-ultra/gemini-4-neon:medium", "description": "Strong Gemini 4 model; Neon stops at medium (Google AI Ultra)."}
   ],
-  "tools": ["read", "bash", "edit", "write", "grep", "find", "ls", "todo"],
+  "tools": ["read", "bash", "edit", "write", "grep", "find", "ls", "todo", "codemode"],
   "extensions": [],
   "skills": [],
   "promptTemplates": [],
@@ -89,7 +89,7 @@ The built-in policy applies only when no `subagents.json` exists. It is a menu a
 
 - `version: 1` and `models` are required. Model entries contain an exact `provider/model:thinking` ID and optional descriptive guidance. No fuzzy matches, implicit thinking-level changes or fallback models. Model IDs containing slashes or colons work; the final colon separates the thinking level.
 - `loaded:<name>` names the extension file this parent loaded, in `extensions`, `alwaysExtensions` and `providerExtensions` values. The name is the directory of an `index.*` entry, otherwise the file stem, so `loaded:claude-subscription` names `.../claude-subscription/index.ts`. It resolves through Pi's record of which file registered each command and tool, so one policy works for a checkout, a Git install and a T3 launch. An extension that registers no command or tool cannot be named this way. A name that is not loaded, or that loaded from two files, is a catalog diagnostic. Other fields reject `loaded:`.
-- `tools` permits tool names, not shell commands. `subagent_*` tools are never permitted in children. For a tool supplied by an extension, allowlist both the tool and the extension. The catalog's `toolExtensions` maps tool names to the required selectable resources. The child checks availability before receiving its task.
+- `tools` permits tool names, not shell commands. `subagent_*` tools are never permitted in children. Selecting `codemode` automatically loads Pi's built-in `builtin:codemode` extension for the child while keeping `--no-extensions` and child-guard tool enforcement (so `codemode.mode: "only"` applies inside children too). For other tools supplied by an extension, allowlist both the tool and the extension. The catalog's `toolExtensions` maps tool names to the required selectable resources. The child checks availability before receiving its task.
 - `extensions`, `skills`, `promptTemplates`, `themes` permit **explicit local resource files**, using Pi's CLI resource categories. Relative paths resolve against the configuration file's directory; `~/` is supported. For a skill, specify its `SKILL.md`. Directories, wildcards, remote package URLs and implicit resource discovery are not accepted. Installed package resource files can be named explicitly.
 - `alwaysExtensions` and `alwaysTools` name entries that every child receives without a parent selection, on spawn and resume. Each entry must also appear in `extensions` or `tools`, so the allowlists remain the complete permission set. An always-loaded extension's tools still require `tools` permission; list them in `alwaysTools` to activate them in every child, or leave them for per-spawn selection. If any always-on entry is unavailable, spawning is disabled and the reason appears in `/subagents diagnostics`.
 - `providerExtensions` maps a provider ID to an allowlisted extension file or `loaded:<name>`, automatically adding that extension when spawning a model on that provider.
