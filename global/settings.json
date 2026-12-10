@@ -1,7 +1,8 @@
 {
-  "lastChangelogVersion": "1.5.2",
-  "defaultProvider": "claude",
-  "defaultModel": "claude-opus-5-5",
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "lastChangelogVersion": "1.9.0",
+  "defaultProvider": "google-ai-ultra",
+  "defaultModel": "gemini-4-neon",
   "defaultThinkingLevel": "high",
   "enabledModels": [
     "claude/claude-opus-5-5",
@@ -10,15 +11,15 @@
     "openai-codex/gpt-6.2-astra",
     "openai-codex/gpt-6-luna",
     "xai/grok-4.7",
-    "antigravity/gemini-4-neon",
-    "antigravity/gemini-4-carbon",
-    "antigravity/gemini-4-argon"
+    "google-ai-ultra/gemini-4-neon",
+    "google-ai-ultra/gemini-4-carbon"
   ],
   "hideThinkingBlock": true,
   "packages": [
     "../../Code/pi-packages"
   ],
   "defaultTools": [
+    "+codemode",
     "+tool_search"
   ],
   "tuiMode": "fullscreen"

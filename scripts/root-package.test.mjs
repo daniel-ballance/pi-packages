@@ -89,12 +89,11 @@ test("a member that is not a workspace, has no pi block, or uses another entry f
   } finally { f.cleanup(); }
 });
 
-test("the default install loads the eight core packages with providers first", () => {
+test("the default install loads the seven core packages with providers first", () => {
   const repository = fileURLToPath(new URL("..", import.meta.url));
   const json = path => JSON.parse(readFileSync(join(repository, path), "utf8"));
   assert.deepEqual(json("package.json").piBundle, [
     "packages/claude-subscription",
-    "packages/antigravity-provider",
     "packages/subagents",
     "packages/todo",
     "packages/ask-user",

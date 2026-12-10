@@ -16,7 +16,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const githubSource = "git:github.com/daniel-ballance/pi-packages";
 const rootExtensions = [
   "packages/claude-subscription/extensions/claude-subscription/index.ts",
-  "packages/antigravity-provider/extensions/antigravity-provider/index.ts",
   "packages/subagents/extensions/subagents/index.ts",
   "packages/todo/extensions/todo/index.ts",
   "packages/ask-user/extensions/ask-user/index.ts",
@@ -26,7 +25,6 @@ const rootExtensions = [
 ];
 const packageDirs: Record<string, string> = {
   "claude-subscription": "packages/claude-subscription",
-  "antigravity-provider": "packages/antigravity-provider",
   subagents: "packages/subagents",
   todo: "packages/todo",
   "ask-user": "packages/ask-user",
@@ -97,7 +95,7 @@ function publish(bare: string, work: string) {
   gitAt(work, "clone", "--quiet", "--bare", work, bare);
 }
 
-test("pi install git:github.com/daniel-ballance/pi-packages loads all eight packages, and T3's launch argument loads claude-subscription once, first", async () => {
+test("pi install git:github.com/daniel-ballance/pi-packages loads all seven packages, and T3's launch argument loads claude-subscription once, first", async () => {
   const temp = tempRoot("pi-git-install-");
   const agentDir = join(temp, "agent"), home = join(temp, "home");
   try {
@@ -220,7 +218,7 @@ for (const [name, dir] of Object.entries(packageDirs)) test(`${name} packs and l
     const { packed, files } = unpack(source, temp, manifest.dependencies);
     const extensions = manifest.pi.extensions.map((entry: string) => entry.replace(/^\.\//, ""));
     assert.ok(extensions.length, `${name} declares an extension`);
-    for (const host of ["antigravity-provider", "ask-user", "subagents", "t3-agent", "todo"].includes(name) ? hosts : ["cli"] as const) {
+    for (const host of ["ask-user", "subagents", "t3-agent", "todo"].includes(name) ? hosts : ["cli"] as const) {
       const result = await load([packed], packed, { host });
       assert.deepEqual(result.extensions, extensions);
       assert.deepEqual(result.skillDiagnostics, []);

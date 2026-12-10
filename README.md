@@ -1,8 +1,8 @@
 # pi-packages
 
-Core Pi packages for model providers (`claude-subscription`, `antigravity-provider`), child agents (`subagents`), task tracking (`todo`), interactive questions (`ask-user`), T3 Code integration (`t3-agent`), runtime reload (`self-reload`), and macOS computer use (`computer-use`).
+Core Pi packages for model providers (`claude-subscription`), child agents (`subagents`), task tracking (`todo`), interactive questions (`ask-user`), T3 Code integration (`t3-agent`), runtime reload (`self-reload`), and macOS computer use (`computer-use`).
 
-The repository root is the Pi package. It loads all eight packages: [`claude-subscription`](packages/claude-subscription/README.md), [`antigravity-provider`](packages/antigravity-provider/README.md), [`subagents`](packages/subagents/README.md), [`todo`](packages/todo/README.md), [`ask-user`](packages/ask-user/README.md), [`computer-use`](packages/computer-use/README.md), [`self-reload`](packages/self-reload/README.md), and [`t3-agent`](packages/t3-agent/README.md).
+The repository root is the Pi package. It loads all seven packages: [`claude-subscription`](packages/claude-subscription/README.md), [`subagents`](packages/subagents/README.md), [`todo`](packages/todo/README.md), [`ask-user`](packages/ask-user/README.md), [`computer-use`](packages/computer-use/README.md), [`self-reload`](packages/self-reload/README.md), and [`t3-agent`](packages/t3-agent/README.md).
 
 ## Install from GitHub
 
@@ -35,7 +35,6 @@ The owner's nonsecret preferences live in [`global/`](global/README.md). Those f
 ## Included packages
 
 - [`claude-subscription`](packages/claude-subscription/README.md) provides Claude models through the Claude Agent SDK and Claude Code login. Read its billing note before use.
-- [`antigravity-provider`](packages/antigravity-provider/README.md) provides Antigravity CLI models over ACP.
 - [`subagents`](packages/subagents/README.md) owns persistent RPC children with policy-gated composition, optional git worktrees, live usage tracking, and crash recovery. T3 supplies its own delegation and loads neither the native Manager nor its skill.
 - [`todo`](packages/todo/README.md) tracks steps per session branch in terminal Pi and under T3 Code.
 - [`ask-user`](packages/ask-user/README.md) asks the human structured choice or free-text questions through Pi's UI with explicit fallback defaults.
@@ -45,7 +44,7 @@ The owner's nonsecret preferences live in [`global/`](global/README.md). Those f
 
 ## Package structure
 
-`package.json` lists the eight packages in `piBundle`, in load order, with providers first. Each package's own `pi` block lists its resources. [`scripts/root-package.mjs`](scripts/root-package.mjs) writes the root `pi` block from those blocks, and the root check fails when the root block is stale. To add or remove a package in the default install, update `piBundle`, run `node scripts/root-package.mjs`, and commit `package.json`.
+`package.json` lists the seven packages in `piBundle`, in load order, with providers first. Each package's own `pi` block lists its resources. [`scripts/root-package.mjs`](scripts/root-package.mjs) writes the root `pi` block from those blocks, and the root check fails when the root block is stale. To add or remove a package in the default install, update `piBundle`, run `node scripts/root-package.mjs`, and commit `package.json`.
 
 Every package under `packages/` installs independently and keeps its manifest, tests, resource directories, and standalone npm lockfile. Each declares its own runtime dependencies. Pi-provided APIs remain peers. The root supports npm and pnpm workspaces.
 

@@ -11,13 +11,13 @@ Pi and Omarchy can write those files while running. Read the main checkout's `gi
 | `settings.json` | Global preferences and the root package declaration |
 | `models.json` | Model metadata overrides |
 | `mcp.json` | Native Pi MCP server configuration |
-| `subagents.json` | Global child allowlist and the Claude and Antigravity provider mappings |
+| `subagents.json` | Global child allowlist and the Claude provider mapping |
 
 The package entry is `../../Code/pi-packages`, the checkout root. Relative package paths resolve from the Pi agent directory, not from the symlink target. The root package includes self-reload, so this repository's project settings do not add a second copy.
 
 Native Pi reads `mcpServers`, seconds-based `timeout`, and `toolExposure` from `mcp.json`. Playwright follows its latest release.
 
-Child policies replace the whole file rather than merge. Lookup uses the parent's launch directory and does not search ancestors. `workingDirectories` and tool allowlists reduce capabilities but do not provide an OS sandbox. The repository policy maps the `claude` and `antigravity` providers to `loaded:claude-subscription` and `loaded:antigravity-provider`. Those references resolve to the files the parent loaded, so the policy holds no machine path. `loaded:todo` allows the same for the `todo` extension, so a child can be given the `todo` tool.
+Child policies replace the whole file rather than merge. Lookup uses the parent's launch directory and does not search ancestors. `workingDirectories` and tool allowlists reduce capabilities but do not provide an OS sandbox. The repository policy maps the `claude` provider to `loaded:claude-subscription` (`google-ai-ultra` is built into Pi 1.9). Those references resolve to the files the parent loaded, so the policy holds no machine path. `loaded:todo` allows the same for the `todo` extension, so a child can be given the `todo` tool.
 
 Parent and child model choices are independent. A local parent does not imply local-only work. Hosted models and MCP servers can contact external services. Do not put credentials in these files.
 
@@ -62,7 +62,7 @@ The Mac installs the root package from GitHub and keeps its own `~/.pi/agent/set
 5. Set the T3 launch argument from [Configure T3 on each machine](../docs/t3-settings.md).
 6. Authenticate providers through Pi and verify `pi list` and `/mcp` in a fresh session.
 
-Run `pi update` to update the clone.
+Run `pi update git:github.com/daniel-ballance/pi-packages` (or `pi update --extensions`) to update the clone; bare `pi update` updates Pi itself.
 
 ## Restore a linked machine
 

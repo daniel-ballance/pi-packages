@@ -78,12 +78,12 @@
       "description": "Grok backup when ChatGPT and Claude capacity run low; return to the ChatGPT ladder when capacity allows."
     },
     {
-      "id": "antigravity/gemini-4-neon:low",
-      "description": "Antigravity ladder start for quick scoped work; next is antigravity/gemini-4-neon:medium."
+      "id": "google-ai-ultra/gemini-4-neon:low",
+      "description": "Google AI Ultra ladder start for quick scoped work; next is google-ai-ultra/gemini-4-neon:medium."
     },
     {
-      "id": "antigravity/gemini-4-neon:medium",
-      "description": "Top of the Antigravity ladder for Gemini 4 fallback work; if still blocked, return evidence to the parent."
+      "id": "google-ai-ultra/gemini-4-neon:medium",
+      "description": "Top of the Google AI Ultra ladder for Gemini 4 fallback work; if still blocked, return evidence to the parent."
     }
   ],
   "tools": [
@@ -98,7 +98,6 @@
   ],
   "extensions": [
     "loaded:claude-subscription",
-    "loaded:antigravity-provider",
     "loaded:todo"
   ],
   "skills": [],
@@ -113,7 +112,6 @@
     "/home/danballance/Code/pi-packages"
   ],
   "providerExtensions": {
-    "claude": "loaded:claude-subscription",
-    "antigravity": "loaded:antigravity-provider"
+    "claude": "loaded:claude-subscription"
   }
 }

@@ -39,6 +39,8 @@ const MENU: { id: string; description: string }[] = [
   { id: "xai/grok-4.7:high", description: "Code work. Grok stops at high." },
   { id: "anthropic/claude-opus-5-5:high", description: "Judgment and prose. Claude stops at high." },
   { id: "anthropic/claude-sonnet-5-5:high", description: "Cheaper Claude reviewer." },
+  { id: "google-ai-ultra/gemini-4-neon:low", description: "Fast Gemini 4 Neon model (Google AI Ultra)." },
+  { id: "google-ai-ultra/gemini-4-neon:medium", description: "Strong Gemini 4 model; Neon stops at medium (Google AI Ultra)." },
 ];
 export const DEFAULT_POLICY: PolicyFile = {
   version: 1,
@@ -86,15 +88,6 @@ export function builtInPolicy(loaded: LoadedExtensions = new Map()): PolicyFile 
     );
     extensions.push(claudeSubscription);
     providerExtensions.claude = claudeSubscription;
-  }
-  if (loaded.get("antigravity-provider")?.length === 1) {
-    const antigravity = `${LOADED}antigravity-provider`;
-    models.push(
-      { id: "antigravity/gemini-4-neon:low", description: "Fast Gemini 4 Neon model (Antigravity)." },
-      { id: "antigravity/gemini-4-neon:medium", description: "Strong Gemini 4 model; Neon stops at medium (Antigravity)." },
-    );
-    extensions.push(antigravity);
-    providerExtensions.antigravity = antigravity;
   }
   if (extensions.length === 0) return DEFAULT_POLICY;
   return {
