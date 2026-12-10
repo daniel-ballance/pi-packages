@@ -27,7 +27,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node ../../scripts/lint-skill/lint-skill.mjs --strict skills/subagents",
     "test": "env -u PI_SUBAGENT -u PI_SUBAGENT_ALLOWED_TOOLS -u PI_SUBAGENT_MODEL -u PI_SUBAGENT_TOOL_SOURCES -u T3_MCP_URL tsx --test test/*.test.ts && env -u PI_SUBAGENT -u PI_SUBAGENT_ALLOWED_TOOLS -u PI_SUBAGENT_MODEL -u PI_SUBAGENT_TOOL_SOURCES T3_MCP_URL=http://127.0.0.1:1/mcp tsx --test test/*.test.ts"
   },
   "peerDependencies": {

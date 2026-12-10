@@ -30,10 +30,11 @@ export default function selfReload(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     unsubscribe?.();
+    queued = undefined;
     const sessionId = ctx.sessionManager.getSessionId();
     const completed = (event: Completion) => {
       if (event.sessionId !== sessionId) return;
-      ctx.ui.setStatus("self-reload", undefined);
+      if (ctx.hasUI) ctx.ui.setStatus("self-reload", undefined);
       const active = new Set(pi.getActiveTools());
       const missingTools = event.status === "reloaded"
         ? (event.expectedTools ?? []).filter(name => !active.has(name)) : [];
@@ -61,8 +62,23 @@ export default function selfReload(pi: ExtensionAPI) {
     unsubscribe = () => bridge.off(COMPLETED, completed);
   });
 
+  pi.on("agent_settled", event => {
+    if (!queued) return;
+    if (event.aborted) {
+      queued = undefined;
+      return;
+    }
+    const { token } = queued;
+    try {
+      pi.sendUserMessage(`/self-reload ${token}`, { expandPromptTemplates: true });
+    } catch {
+      queued = undefined;
+    }
+  });
+
   pi.on("session_shutdown", (_event, ctx) => {
-    ctx.ui.setStatus("self-reload", undefined);
+    queued = undefined;
+    if (ctx.hasUI) ctx.ui.setStatus("self-reload", undefined);
     unsubscribe?.();
     unsubscribe = undefined;
   });
@@ -116,6 +132,7 @@ export default function selfReload(pi: ExtensionAPI) {
   pi.registerTool({
     name: "self_reload",
     label: "Self Reload",
+    exposure: "model-only",
     renderCall(args, theme, context) {
       const preview = typeof args?.reason === "string" ? clean(args.reason)
         : typeof args?.continuation === "string" ? clean(args.continuation) : "";
@@ -140,21 +157,16 @@ export default function selfReload(pi: ExtensionAPI) {
       reason: Type.Optional(Type.String({ minLength: 1, description: "Short user-facing explanation of why a reload is needed." })),
       expectedTools: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { description: "Exact tool names to check are active afterward. This does not verify their behavior." })),
     }),
-    async execute(_id, { continuation, reason, expectedTools }, _signal, _onUpdate, ctx) {
+    async execute(_id, { continuation, reason, expectedTools }, signal, _onUpdate, ctx) {
+      signal?.throwIfAborted();
       if (ctx.mode !== "tui" && ctx.mode !== "rpc") throw new Error("self_reload requires interactive or RPC mode.");
       if (pending || queued) throw new Error("A self-reload is already pending.");
       if (!continuation.trim()) throw new Error("Provide a non-empty continuation instruction.");
       if (reason !== undefined && !reason.trim()) throw new Error("Provide a non-empty reason or omit it.");
       if (expectedTools?.some(name => !name.trim())) throw new Error("Expected tool names must not be blank.");
       const token = `request:${randomUUID()}`;
+      // Record the request and dispatch from non-aborted agent_settled so cancelled runs stay cancelled.
       queued = { token, request: { continuation, reason, expectedTools: expectedTools ? [...new Set(expectedTools)] : undefined } };
-      try {
-        // Dispatch immediately, but never await the handler: it waits for this run to finish.
-        pi.sendUserMessage(`/self-reload ${token}`, { deliverAs: "followUp", expandPromptTemplates: true });
-      } catch (error) {
-        queued = undefined;
-        throw error;
-      }
       return {
         content: [{ type: "text" as const, text: "Reload queued. Conversation preserved; extension-owned processes may stop. The next run will report completion and tool-availability checks; behavior still needs verification." }],
         details: { status: "queued", reason, expectedTools: expectedTools ?? [] },

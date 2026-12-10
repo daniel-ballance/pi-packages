@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { FooterComponent, getAgentDir, truncateHead, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { FooterComponent, getAgentDir, truncateHead, type AgentToolResult, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { StopUnconfirmedError, SubagentManager, type InputDisposition } from "./src/manager.js";
 import { ensurePrivateDirectory } from "./src/registry.js";
@@ -14,7 +14,7 @@ import { NoticeScheduler } from "./src/notifications.js";
 import { DEFAULT_WAIT_MODE, messageLatch, waitReport, type ChildNews } from "./src/wait.js";
 import { cardsFromDetails, listingLine } from "./src/card.js";
 import { subagentRenderers } from "./src/render.js";
-import { detectHost } from "./src/host.js";
+import { detectHost, isT3CommandDiscovery } from "./src/host.js";
 import { createWorktree, planWorktree, releaseCreationLock, removeWorktree, type Worktree } from "./src/worktree.js";
 
 const id = Type.String({ description: "Stable subagent ID returned by subagent_spawn." });
@@ -41,8 +41,9 @@ export default function subagents(pi: ExtensionAPI) {
     description: "Disable native subagent tools, manager, and notifications for this launch",
     type: "boolean", default: false,
   });
-  // T3 supplies its own delegation. Accept the CLI flag, but install no hooks.
-  if (detectHost() === "t3") return;
+  // T3 supplies its own delegation (and its composer discovery probe lists T3 commands only).
+  // Accept the CLI flag, but install no hooks.
+  if (detectHost() === "t3" || isT3CommandDiscovery()) return;
   pi.on("resources_discover", (_event, ctx) => {
     if (ctx.mode === "tui" || ctx.mode === "rpc") return { skillPaths: [fileURLToPath(new URL("../../skills", import.meta.url))] };
   });
@@ -92,21 +93,39 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     context = ctx;
     if (!manager) {
       const policy = getPolicy(ctx);
+      const appendUsage = typeof (pi as { appendUsage?: unknown }).appendUsage === "function"
+        ? (report: { childName: string; provider: string; model: string; usage: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } } }) => {
+          (pi as { appendUsage: (record: unknown) => void }).appendUsage({
+            kind: "subagent", provider: report.provider, model: report.model, usage: report.usage, note: report.childName,
+          });
+        }
+        : undefined;
       manager = new SubagentManager(join(getAgentDir(), "subagents", ctx.sessionManager.getSessionId()), () => notifications?.wake(), refresh, policy.childLimit, config => {
         if (!config.selection) throw new Error("Legacy child has no allowlisted composition. Spawn a new child using subagent_catalog instead of resuming unrestricted v1 parameters.");
         return policy.compile(config.cwd, config.selection);
-      });
+      }, appendUsage);
     }
     return manager;
   };
-  const result = (data: unknown, ctx: ExtensionContext) => {
+  const result = (data: unknown, ctx: ExtensionContext, structured = false): AgentToolResult<unknown> => {
     const text = JSON.stringify(data, null, 2);
     const truncated = truncateHead(text, { maxBytes: 30000, maxLines: 1000 });
-    if (!truncated.truncated) return { content: [{ type: "text" as const, text }], details: data };
+    if (!truncated.truncated) {
+      return {
+        content: [{ type: "text" as const, text }],
+        ...(structured && data && typeof data === "object" && !Array.isArray(data) ? { structuredContent: JSON.parse(text) } : {}),
+        details: data,
+      };
+    }
     const directory = get(ctx).directory, path = join(directory, `result-${randomUUID()}.json`);
     ensurePrivateDirectory(directory);
     writeFileSync(path, text, { mode: 0o600 });
-    return { content: [{ type: "text" as const, text: `${truncated.content}\n[Truncated. Full result: ${path}]` }], details: { fullResult: path } };
+    const spilled = { fullResult: path, truncated: true };
+    return {
+      content: [{ type: "text" as const, text: `${truncated.content}\n[Truncated. Full result: ${path}]` }],
+      ...(structured ? { structuredContent: spilled } : {}),
+      details: { fullResult: path },
+    };
   };
 
   const startSession = (ctx: ExtensionContext) => {
@@ -170,17 +189,25 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   };
   const render = (action: Parameters<typeof subagentRenderers>[0]) => subagentRenderers(action, displayName);
 
+  const namespace = { name: "subagents", aliases: ["subagent"], description: "Persistent Pi child agents managed by the parent session" };
+  const openObject = Type.Object({}, { additionalProperties: true });
+
   pi.registerTool({
     name: "subagent_catalog", label: "Subagent Catalog",
+    namespace,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     ...render("catalog"),
     description: "Check allowed child models, tools, required extensions, directories, and live-child limits before spawning.",
     parameters: Type.Object({}, { additionalProperties: false }),
+    outputSchema: openObject,
     async execute(_call, _args, _signal, _update, ctx) {
-      return result(getPolicy(ctx).catalog(), ctx);
+      return result(getPolicy(ctx).catalog(), ctx, true);
     },
   });
   pi.registerTool({
     name: "subagent_spawn", label: "Spawn Subagent",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     ...render("spawn"),
     description: "Start a child with a name, task, absolute cwd, catalog model and tools. Returns its ID on acceptance, not its result. Use worktree for a separate checkout.",
     parameters: Type.Object({
@@ -196,6 +223,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
         branch: Type.Optional(Type.String({ minLength: 1, description: "New branch name; default subagent/<directory>." })),
       }, { additionalProperties: false })], { description: "Run the child in a new git worktree under <repository of cwd>/.pi/worktrees/." })),
     }, { additionalProperties: false }),
+    outputSchema: openObject,
     async execute(_call, args, signal, _update, ctx) {
       signal?.throwIfAborted();
       const { name, task, cwd: requested, worktree: wanted, ...selection } = args;
@@ -225,7 +253,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
           ...(record.thinking ? { thinking: record.thinking } : {}),
           ...(worktree ? { worktree } : {}),
         };
-        return result(receipt, ctx);
+        return result(receipt, ctx, true);
       } catch (error) {
         if (worktree && error instanceof StopUnconfirmedError) {
           throw new Error(`${error.message}. Kept locked checkout ${worktree.path} (branch ${worktree.branch}); confirm stop before manual cleanup.`, { cause: error });
@@ -237,16 +265,21 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   });
   pi.registerTool({
     name: "subagent_list", label: "List Subagents",
+    namespace,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     ...render("list"),
     description: "List tracked children with IDs, status, capacity and reported usage. Set includeRejected for old rejected spawns.",
     parameters: Type.Object({ includeRejected: Type.Optional(Type.Boolean()) }),
+    outputSchema: openObject,
     async execute(_call, args, _signal, _update, ctx) {
       const manager = get(ctx);
-      return result({ ...manager.overview(args.includeRejected), recovery: recoverySummary(manager.list(), manager.capacity()) }, ctx);
+      return result({ ...manager.overview(args.includeRejected), recovery: recoverySummary(manager.list(), manager.capacity()) }, ctx, true);
     },
   });
   pi.registerTool({
     name: "subagent_send", label: "Message Subagent",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     ...render("send"),
     description: "Prompt a live child. If busy, choose steer (at a tool boundary) or followUp (after current work). Returns acceptance, not a reply.",
     parameters: Type.Object({ id, message, behavior: Type.Optional(Type.Unsafe<"steer" | "followUp">({ type: "string", enum: ["steer", "followUp"] })) }),
@@ -254,6 +287,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   });
   pi.registerTool({
     name: "subagent_read", label: "Read Subagent",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     ...render("read"),
     description: "Read child updates and dialogs; since replays updates only. For full report pages pass readFull, then nextRead until absent. The last page consumes the report.",
     parameters: Type.Object({ id, since: Type.Optional(Type.Integer({ minimum: 0 })), page: Type.Optional(Type.String({ description: "Opaque report page handle from readFull or nextRead." })) }, { additionalProperties: false }),
@@ -269,6 +304,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   const rootLatch = messageLatch(pi);
   pi.registerTool({
     name: "subagent_wait", label: "Wait for Subagents",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     ...render("wait"),
     description: "Collect child reports when any selected child settles. Pass ids and mode all to wait for every selected child; check wake for input, queued messages or timeout. Cancelling the wait leaves children running. With nothing else to do, end your turn: finished children's reports wake you.",
     parameters: Type.Object({
@@ -278,19 +315,22 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
       collect: Type.Optional(Type.Boolean({ description: "Default true: return and acknowledge new reports. false: status only, nothing acknowledged." })),
       final: Type.Optional(Type.Boolean({ description: "Return a settled child's last report instead of progress; does not change when the wait returns." })),
     }),
+    outputSchema: openObject,
     async execute(_call, args, signal, _update, ctx) {
       const manager = get(ctx);
       const end = await manager.wait(args.ids ?? [], args.mode ?? DEFAULT_WAIT_MODE,
         args.timeoutSeconds === undefined ? undefined : args.timeoutSeconds * 1000, signal, () => rootLatch(ctx.hasPendingMessages()));
       signal?.throwIfAborted();
       const { report, acknowledge } = waitReport(manager, end, args.collect ?? true, undefined, args.final ?? false);
-      const output = result(report, ctx);
+      const output = result(report, ctx, true);
       if (output.details !== report) return output;
-      return result(acknowledge(), ctx);
+      return result(acknowledge(), ctx, true);
     },
   });
   pi.registerTool({
     name: "subagent_abort", label: "Abort Subagent Work",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     ...render("abort"),
     description: "Cancel queued and current work on a live child, keeping its process available for redirection.",
     parameters: Type.Object({ id }),
@@ -298,6 +338,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   });
   pi.registerTool({
     name: "subagent_close", label: "Close Subagent",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     ...render("close"),
     description: "Stop the child. Keeps saved conversations, results and worktrees; dismisses ordinary notices.",
     parameters: Type.Object({ id }),
@@ -305,6 +347,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   });
   pi.registerTool({
     name: "subagent_resume", label: "Resume Subagent",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     ...render("resume"),
     description: "Restart a stopped child's saved conversation under current policy; optionally send a new message. No automatic replay.",
     parameters: Type.Object({ id, message: Type.Optional(message) }, { additionalProperties: false }),
@@ -312,6 +356,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   });
   pi.registerTool({
     name: "subagent_respond", label: "Respond to Subagent UI",
+    namespace,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     ...render("respond"),
     description: "Answer a dialog from subagent_read with one of value, confirmed or cancelled. Ask the user for human decisions. Queued does not confirm receipt.",
     parameters: Type.Object({ id, requestId: Type.String(), value: Type.Optional(Type.String()), confirmed: Type.Optional(Type.Boolean()), cancelled: Type.Optional(Type.Boolean()) }),

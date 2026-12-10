@@ -91,6 +91,8 @@ test("incremental changes return counts and only open rows; get, errors and stru
   for (const params of [{ op: "update", id: 1 }, { op: "remove", id: 9 }]) {
     const error = await h.call(params);
     assert.equal(error.isError, true);
+    assert.equal(typeof error.structuredContent.error, "string", "structuredContent carries error reason for codemode scripts");
+    assert.ok(error.structuredContent.error.length > 0);
     assert.ok(text(error).endsWith(full));
   }
   await h.call({ op: "set", items: ["Duplicate"] });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { RpcChild, RpcRejectedError, type Packet } from "./rpc.js";
 import { allows, capacityOf, capacityReachedText, OMITTED_CHILD_LIMIT, permanentRefusal, type ChildLimit } from "./child-limit.js";
 import type { Composition } from "./policy.js";
@@ -80,6 +80,37 @@ function processGone(pid?: number) {
   catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
+/** Resolve the parent's own Pi executable when running under Pi, falling back to "pi" on PATH. */
+export function defaultPiInvocation(
+  execPath = process.execPath,
+  argv1 = process.argv[1],
+): { executable: string; executableArgs: string[] } {
+  const isBunVirtual = argv1 !== undefined && (argv1.startsWith("/$bunfs/root/") || /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(argv1));
+  if (argv1 && !isBunVirtual && /(?:^|[\\/])(?:pi|cli\.[cm]?[jt]s)$/.test(argv1) && existsSync(argv1)) {
+    return { executable: execPath, executableArgs: [argv1] };
+  }
+  const execName = basename(execPath).toLowerCase();
+  if (!/^(node|bun|tsx)(\.exe)?$/.test(execName)) {
+    return { executable: execPath, executableArgs: [] };
+  }
+  return { executable: "pi", executableArgs: [] };
+}
+
+export interface ChildUsageReport {
+  childId: string;
+  childName: string;
+  provider: string;
+  model: string;
+  usage: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    totalTokens: number;
+    cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+  };
+}
+
 export class SubagentManager {
   private static owners = new Map<string, SubagentManager>();
   private get current() { return SubagentManager.owners.get(this.store.path) === this; }
@@ -87,7 +118,8 @@ export class SubagentManager {
   private children = new Map<string, RpcChild>();
   private logSizes = new Map<string, number>();
   private shuttingDown = false;
-  private verifiedTools = new Map<string, string[]>();
+  private verifiedTools = new Map<string, { tools: string[]; active?: string[] }>();
+  private reportedUsageKeys = new Set<string>();
   readonly inbox: ReportInbox;
   private activeRuns = new Set<string>();
   private abortIntents = new Map<string, { revision: number; awaitingStart: boolean }>();
@@ -103,6 +135,7 @@ export class SubagentManager {
     private changed: () => void = () => {},
     private readonly limit: ChildLimit = OMITTED_CHILD_LIMIT,
     private authorize?: (config: AgentRecord["config"]) => AgentRecord["config"],
+    private onUsage?: (report: ChildUsageReport) => void,
   ) {
     enforcePrivatePathIfPresent(directory, 0o700, true);
     this.store = new RegistryStore(resolve(directory, "registry.json"));
@@ -128,7 +161,9 @@ export class SubagentManager {
           record.assignment.resultCursor ??= record.cursor;
           record.resultReview ??= { assignmentId: record.assignment.id, status: "unreviewed" };
         }
-        if (record.status === "stopping" || record.uncertainSubmission) record.unconfirmedStop ??= "Stop not confirmed before parent restart.";
+        if (record.status === "stopping" || record.uncertainSubmission || (record.pid !== undefined && !processGone(record.pid))) {
+          record.unconfirmedStop ??= "Stop not confirmed before parent restart.";
+        }
         if (record.unconfirmedStop && processGone(record.pid)) {
           delete record.unconfirmedStop; delete record.uncertainSubmission;
           record.status = "stopped"; recoveredChanges.add(record);
@@ -274,7 +309,8 @@ export class SubagentManager {
     enforcePrivatePathIfPresent(record.stderrFile, 0o600, false);
     record.config = config;
     const extra = config.cliArgs ?? [];
-    const args = [...(config.executableArgs ?? [])];
+    const fallback = config.executable ? undefined : defaultPiInvocation();
+    const args = [...(config.executableArgs ?? fallback?.executableArgs ?? [])];
     if (!config.inheritExtensions) args.push("--no-extensions");
     if (config.model) args.push("--model", config.model, "--models", config.model);
     if (config.thinking) args.push("--thinking", config.thinking);
@@ -307,7 +343,7 @@ export class SubagentManager {
     const delivery: InputDelivery = {};
     ensurePrivateDirectory(this.directory);
     const child = new RpcChild({
-      executable: config.executable || "pi", args, cwd: resolve(config.cwd), env,
+      executable: config.executable || fallback?.executable || "pi", args, cwd: resolve(config.cwd), env,
       event: packet => { if (this.current) this.event(record, packet, delivery); },
       stderr: text => { if (this.current) this.log(record.stderrFile, text); },
       exit: error => {
@@ -352,8 +388,12 @@ export class SubagentManager {
       const actual = state.model ? `${state.model.provider}/${state.model.id}:${state.thinkingLevel}` : "no-model";
       if (actual !== expected) throw new Error(`Child resolved ${actual}, expected exactly ${expected}; refusing fallback.`);
       await child.request({ type: "prompt", message: "/_child-policy-check" });
-      const tools = this.verifiedTools.get(record.id);
-      if (!tools || tools.some(name => name.startsWith("subagent_")) || (config.tools ?? []).some(name => !tools.includes(name))) {
+      const verified = this.verifiedTools.get(record.id);
+      const tools = verified?.tools;
+      const active = verified?.active;
+      if (!tools || tools.some(name => name.startsWith("subagent_"))
+        || (config.tools ?? []).some(name => !tools.includes(name))
+        || (active && (active.some(name => name.startsWith("subagent_")) || (config.tools ?? []).some(name => !active.includes(name))))) {
         throw new Error("Child tool policy check failed: selected tools unavailable, or mandatory guard did not load.");
       }
     }
@@ -364,6 +404,35 @@ export class SubagentManager {
     record.status = state.isStreaming ? "working" : "idle";
     this.update(record, "lifecycle", `Child ready: ${record.model ?? "no model"}, thinking=${record.thinking}`);
     await this.refreshUsage(record);
+  }
+  private reportUsage(record: AgentRecord, provider: unknown, model: unknown, usage: unknown, sourceKey: string) {
+    if (!this.onUsage || typeof provider !== "string" || !provider || typeof model !== "string" || !model) return;
+    if (!usage || typeof usage !== "object") return;
+    const u = usage as Record<string, unknown>;
+    const input = typeof u.input === "number" && Number.isFinite(u.input) ? u.input : 0;
+    const output = typeof u.output === "number" && Number.isFinite(u.output) ? u.output : 0;
+    const cacheRead = typeof u.cacheRead === "number" && Number.isFinite(u.cacheRead) ? u.cacheRead : 0;
+    const cacheWrite = typeof u.cacheWrite === "number" && Number.isFinite(u.cacheWrite) ? u.cacheWrite : 0;
+    const totalTokens = typeof u.totalTokens === "number" && Number.isFinite(u.totalTokens)
+      ? u.totalTokens : input + output + cacheRead + cacheWrite;
+    const rawCost = u.cost && typeof u.cost === "object" ? u.cost as Record<string, unknown> : {};
+    const cost = {
+      input: typeof rawCost.input === "number" && Number.isFinite(rawCost.input) ? rawCost.input : 0,
+      output: typeof rawCost.output === "number" && Number.isFinite(rawCost.output) ? rawCost.output : 0,
+      cacheRead: typeof rawCost.cacheRead === "number" && Number.isFinite(rawCost.cacheRead) ? rawCost.cacheRead : 0,
+      cacheWrite: typeof rawCost.cacheWrite === "number" && Number.isFinite(rawCost.cacheWrite) ? rawCost.cacheWrite : 0,
+      total: typeof rawCost.total === "number" && Number.isFinite(rawCost.total) ? rawCost.total : 0,
+    };
+    if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && cost.total === 0) return;
+    const key = `${record.id}:${sourceKey}`;
+    if (this.reportedUsageKeys.has(key)) return;
+    this.reportedUsageKeys.add(key);
+    try {
+      this.onUsage({
+        childId: record.id, childName: record.name, provider, model,
+        usage: { input, output, cacheRead, cacheWrite, totalTokens, cost },
+      });
+    } catch { /* Never let accounting errors disrupt child event processing. */ }
   }
   private async refreshUsage(record: AgentRecord, timeout = 1000) {
     const child = this.children.get(record.id);
@@ -466,7 +535,10 @@ export class SubagentManager {
       }
       case "message_end": {
         const message = packet.message;
-        if (message?.role === "assistant") record.usage = noteAssistantCacheHit(record.usage, message);
+        if (message?.role === "assistant") {
+          record.usage = noteAssistantCacheHit(record.usage, message);
+          this.reportUsage(record, message.provider, message.model, message.usage, `msg:${message.responseId ?? message.timestamp ?? ""}`);
+        }
         if (message?.role === "assistant" || message?.role === "toolResult") void this.refreshUsage(record);
         if (message?.role !== "assistant") break;
         delivery.firstUser = false; delivery.batch = false;
@@ -487,7 +559,13 @@ export class SubagentManager {
       case "entry_appended": {
         const entry = packet.entry;
         if (entry?.customType === "child-policy-check" && Array.isArray(entry.data?.tools) && !entry.data?.errors?.length) {
-          this.verifiedTools.set(record.id, entry.data.tools);
+          this.verifiedTools.set(record.id, {
+            tools: entry.data.tools,
+            ...(Array.isArray(entry.data?.active) ? { active: entry.data.active } : {}),
+          });
+        }
+        if (entry?.type === "usage" && entry.usage) {
+          this.reportUsage(record, entry.provider, entry.model, entry.usage, `entry:${entry.id ?? entry.timestamp ?? ""}`);
         }
         if (["usage", "compaction", "branch_summary"].includes(entry?.type)) void this.refreshUsage(record);
         break;
@@ -498,7 +576,7 @@ export class SubagentManager {
       case "agent_settled": {
         this.activeRuns.delete(record.id);
         this.abortIntents.delete(record.id);
-        record.error = delivery.error; record.aborted = !!delivery.cancelled;
+        record.error = delivery.error; record.aborted = !record.error && (!!delivery.cancelled || packet.aborted === true);
         delivery.error = undefined; delivery.cancelled = false;
         if (record.status === "stopping") break;
         record.runRevision = (record.runRevision ?? 0) + 1;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectHost, registerHostAware } from "./host.ts";
+import { detectHost, isT3CommandDiscovery, registerHostAware } from "./host.ts";
 
 const recorder = () => {
   const tools: Record<string, unknown>[] = [];
@@ -31,4 +31,12 @@ test("a hidden tool is never widened to deferred", () => {
   const { tools, pi } = recorder();
   registerHostAware(pi, { name: "withdrawn", exposure: "hidden" }, { duplicatesT3: true, env: { T3_MCP_URL: "http://t3" } });
   assert.deepEqual(tools, [{ name: "withdrawn", exposure: "hidden" }]);
+});
+
+test("isT3CommandDiscovery matches only T3's unmarked offline RPC discovery launch", () => {
+  const probeArgs = ["node", "pi", "--mode", "rpc", "--no-session", "--offline"];
+  assert.equal(isT3CommandDiscovery({ T3CODE_HOME: "/tmp/t3" }, probeArgs), true);
+  assert.equal(isT3CommandDiscovery({ T3CODE_HOME: "/tmp/t3", T3_MCP_URL: "http://127.0.0.1:1/mcp" }, probeArgs), false);
+  assert.equal(isT3CommandDiscovery({}, probeArgs), false);
+  assert.equal(isT3CommandDiscovery({ T3CODE_HOME: "/tmp/t3" }, ["node", "pi", "--mode", "rpc"]), false);
 });

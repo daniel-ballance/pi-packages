@@ -54,8 +54,10 @@ export function widgetLines(list: TodoList, width: number, paint: Paint, limit =
 
 /** An expanded tool call: the whole list in number order, with notes, wrapped under each item's text. */
 export function resultLines(list: TodoList, width: number, paint: Paint): string[] {
+  if (width < 1) return [];
   const idWidth = String(Math.max(0, ...list.items.map(item => item.id))).length;
-  const indent = " ".repeat(idWidth + 5); // " ◐ 12. "
+  const indentWidth = idWidth + 5; // " ◐ 12. "
+  const indent = width > indentWidth ? " ".repeat(indentWidth) : "";
   const wrapped = (line: string) => wrapTextWithAnsi(line, Math.max(1, width - indent.length)).map((part, index) => index ? indent + part : part);
-  return [...wrapTextWithAnsi(header(list, paint), Math.max(1, width)), ...list.items.flatMap(item => wrapped(` ${row(item, idWidth, paint, true)}`))];
+  return fit([...wrapTextWithAnsi(header(list, paint), width), ...list.items.flatMap(item => wrapped(` ${row(item, idWidth, paint, true)}`))], width);
 }

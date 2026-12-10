@@ -5,20 +5,38 @@ export class RpcRejectedError extends Error {}
 
 export type Packet = Record<string, any>;
 
-/** Strict LF framing. Unicode line separators are valid JSON string content. */
+/** Strict LF framing in linear time. Unicode line separators are valid JSON string content. */
 export class JsonlDecoder {
-  private buffer = "";
+  private chunks: string[] = [];
+  private pendingBytes = 0;
   constructor(private receive: (packet: Packet) => void, private maxBytes = 8 * 1024 * 1024) {}
   push(chunk: string) {
-    this.buffer += chunk;
+    let start = 0;
     let newline: number;
-    while ((newline = this.buffer.indexOf("\n")) >= 0) {
-      const line = this.buffer.slice(0, newline).replace(/\r$/, "");
-      this.buffer = this.buffer.slice(newline + 1);
-      if (Buffer.byteLength(line) > this.maxBytes) throw new Error(`JSONL record exceeded ${this.maxBytes} bytes`);
+    while ((newline = chunk.indexOf("\n", start)) >= 0) {
+      const segment = chunk.slice(start, newline);
+      start = newline + 1;
+      const lineBytes = this.pendingBytes + Buffer.byteLength(segment);
+      const rawLine = this.chunks.length ? this.chunks.join("") + segment : segment;
+      this.chunks = [];
+      this.pendingBytes = 0;
+      const hasCr = rawLine.endsWith("\r");
+      const line = hasCr ? rawLine.slice(0, -1) : rawLine;
+      if ((hasCr ? lineBytes - 1 : lineBytes) > this.maxBytes) {
+        throw new Error(`JSONL record exceeded ${this.maxBytes} bytes`);
+      }
       if (line.trim()) this.receive(JSON.parse(line));
     }
-    if (Buffer.byteLength(this.buffer) > this.maxBytes) throw new Error(`Unterminated JSONL record exceeded ${this.maxBytes} bytes`);
+    if (start < chunk.length) {
+      const tail = start === 0 ? chunk : chunk.slice(start);
+      this.pendingBytes += Buffer.byteLength(tail);
+      if (this.pendingBytes > this.maxBytes) {
+        this.chunks = [];
+        this.pendingBytes = 0;
+        throw new Error(`Unterminated JSONL record exceeded ${this.maxBytes} bytes`);
+      }
+      this.chunks.push(tail);
+    }
   }
 }
 

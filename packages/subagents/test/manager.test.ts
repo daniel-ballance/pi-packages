@@ -759,6 +759,59 @@ test("concurrency, reserved flags, env persistence, and cancelled waits", async 
   } finally { await s.cleanup(); }
 });
 
+test("crash recovery preserves slot for a saved working child whose PID is still alive", async () => {
+  const s = await setup(parseChildLimit(1));
+  let restored: SubagentManager | undefined;
+  try {
+    const a = await s.spawn("until-abort");
+    const child = (s.manager as any).children.get(a.id) as RpcChild;
+    // Reopen without prior close(): the old child process is still running.
+    restored = new SubagentManager(s.dir, undefined, undefined, parseChildLimit(1));
+    assert.equal(restored.capacity().available, 0, "live recovered PID keeps its slot reserved");
+    assert.ok(restored.get(a.id).unconfirmedStop);
+    await assert.rejects(restored.resume(a.id), /unconfirmed/i);
+    await child.kill();
+    const afterExit = new SubagentManager(s.dir, undefined, undefined, parseChildLimit(1));
+    assert.equal(afterExit.capacity().available, 1, "once PID exits, slot is freed");
+    assert.equal(afterExit.get(a.id).status, "stopped");
+    await afterExit.shutdown();
+  } finally { await restored?.shutdown(); await s.cleanup(); }
+});
+
+test("agent_settled with aborted:true marks cancellation even without an aborted message_end", async () => {
+  const s = await setup();
+  try {
+    const a = await s.spawn("alpha");
+    await s.manager.wait([a.id], "all", 2000);
+    const record = (s.manager as any).records.get(a.id);
+    record.assignment = { id: "a-cancel", task: "work", status: "running", at: new Date().toISOString() };
+    (s.manager as any).event(record, { type: "agent_settled", aborted: true }, {});
+    assert.equal(record.aborted, true);
+    assert.equal(record.status, "idle");
+    assert.equal(record.assignment.status, "cancelled");
+  } finally { await s.cleanup(); }
+});
+
+test("onUsage reports each model-attributed usage entry once and defaultPiInvocation resolves binaries", async () => {
+  const { defaultPiInvocation } = await import("../extensions/subagents/src/manager.js");
+  assert.deepEqual(defaultPiInvocation("/usr/local/bin/pi", "/$bunfs/root/pi"), { executable: "/usr/local/bin/pi", executableArgs: [] });
+  assert.deepEqual(defaultPiInvocation("/usr/bin/node", "/tmp/some-test-file.ts"), { executable: "pi", executableArgs: [] });
+
+  const reported: unknown[] = [];
+  const dir = tempRoot("subagent-usage-");
+  const manager = new SubagentManager(dir, undefined, undefined, parseChildLimit(2), undefined, report => reported.push(report));
+  try {
+    const record: any = { id: "c1", name: "worker", status: "working", updates: [], cursor: 0, readCursor: 0, uiRequests: [], config: { cwd: dir }, sessionFile: join(dir, "s.jsonl"), logFile: join(dir, "l.log"), stderrFile: join(dir, "e.log"), createdAt: "", updatedAt: "", task: "t", hadEnvOverrides: false };
+    (manager as any).records.set("c1", record);
+    const msg = { role: "assistant", provider: "openai", model: "gpt-6.2-sol", responseId: "resp-1", content: [], stopReason: "stop", usage: { input: 100, output: 20, cacheRead: 10, cacheWrite: 0, totalTokens: 130, cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.003 } } };
+    (manager as any).event(record, { type: "message_end", message: msg }, {});
+    (manager as any).event(record, { type: "message_end", message: msg }, {});
+    assert.equal(reported.length, 1, "duplicate responseId is only reported once");
+    assert.equal((reported[0] as any).provider, "openai");
+    assert.equal((reported[0] as any).usage.cost.total, 0.003);
+  } finally { await manager.shutdown(); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("only shortened display copies write report files; a child retains at most its latest 100 saved reports", async () => {
   const s = await setup();
   try {

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SpawnOptions } from "./manager.js";
@@ -405,7 +406,12 @@ export class SubagentPolicy {
     for (const tool of selection.tools) if (!catalog.tools.includes(tool) || tool.startsWith("subagent_")) throw new Error(`Tool not allowed: ${tool}`);
     const relativeToProject = relative(this.path(this.environment.cwd), directory);
     const withinProject = !isAbsolute(relativeToProject) && relativeToProject !== ".." && !relativeToProject.startsWith(`..${sep}`);
-    const cliArgs = ["--no-skills", "--no-prompt-templates", "--no-themes", this.environment.projectTrusted && withinProject ? "--approve" : "--no-approve"];
+    // Never let a trusted parent override a closer saved trust denial for the child's directory.
+    let savedChildTrust: boolean | null = null;
+    try { savedChildTrust = new ProjectTrustStore(this.environment.agentDir).get(directory); }
+    catch { savedChildTrust = null; }
+    const childTrusted = this.environment.projectTrusted && withinProject && savedChildTrust !== false;
+    const cliArgs = ["--no-skills", "--no-prompt-templates", "--no-themes", childTrusted ? "--approve" : "--no-approve"];
     for (const key of RESOURCES) {
       const flag = { extensions: "-e", skills: "--skill", promptTemplates: "--prompt-template", themes: "--theme" }[key];
       for (const resource of selection[key] ?? []) {
