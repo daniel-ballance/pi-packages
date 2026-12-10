@@ -1,0 +1,1372 @@
+{
+  "schemaVersion": 1,
+  "schema": "pareto-inventory-analysis-v1",
+  "sources": {
+    "piVersion": "test-1",
+    "inventoryCheckedAt": "2026-09-27T00:00:00Z",
+    "aaRetrievedAt": "2026-09-27T00:00:00Z",
+    "intelligenceIndexVersion": 4.3,
+    "methodologyVersion": "v4.3.2"
+  },
+  "config": {
+    "version": 1,
+    "costMetric": "costPerTask",
+    "subscriptionPools": [
+      {
+        "id": "primary",
+        "providers": [
+          "one"
+        ],
+        "requireSubscription": true
+      },
+      {
+        "id": "backup",
+        "providers": [
+          "two"
+        ],
+        "requireSubscription": true
+      }
+    ],
+    "parentOnlyModels": [
+      "one/large"
+    ],
+    "ladders": [
+      [
+        "one/small",
+        "one/large"
+      ]
+    ],
+    "scoreTolerances": [
+      0.0,
+      1.0,
+      2.0
+    ],
+    "budgetsUsdPerTask": [
+      0.001,
+      0.04,
+      0.08,
+      1.0
+    ],
+    "realm": null
+  },
+  "warnings": [
+    "Name/effort mappings are reviewed hypotheses, not proof of API/subscription deployment equivalence. Unknown quota is not free capacity."
+  ],
+  "coverage": {
+    "inventoryModels": 5,
+    "eligibleCombinations": 7,
+    "measured": 7,
+    "unranked": 0
+  },
+  "rows": [
+    {
+      "id": "one/large:medium",
+      "model": "one/large",
+      "thinking": "medium",
+      "pool": "primary",
+      "parentOnly": true,
+      "status": "measured",
+      "reason": null,
+      "aaId": "4",
+      "aaSlug": "model-4",
+      "aaName": "one/large:medium",
+      "mapping": {
+        "piId": "one/large:medium",
+        "aaId": "4",
+        "aaSlug": "model-4",
+        "aaName": "one/large:medium",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 30.0,
+      "cost": 0.06,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "one/large:high",
+      "model": "one/large",
+      "thinking": "high",
+      "pool": "primary",
+      "parentOnly": true,
+      "status": "measured",
+      "reason": null,
+      "aaId": "5",
+      "aaSlug": "model-5",
+      "aaName": "one/large:high",
+      "mapping": {
+        "piId": "one/large:high",
+        "aaId": "5",
+        "aaSlug": "model-5",
+        "aaName": "one/large:high",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 31.0,
+      "cost": 0.09,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "one/small:low",
+      "model": "one/small",
+      "thinking": "low",
+      "pool": "primary",
+      "parentOnly": false,
+      "status": "measured",
+      "reason": null,
+      "aaId": "0",
+      "aaSlug": "model-0",
+      "aaName": "one/small:low",
+      "mapping": {
+        "piId": "one/small:low",
+        "aaId": "0",
+        "aaSlug": "model-0",
+        "aaName": "one/small:low",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 10.0,
+      "cost": 0.01,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "one/small:high",
+      "model": "one/small",
+      "thinking": "high",
+      "pool": "primary",
+      "parentOnly": false,
+      "status": "measured",
+      "reason": null,
+      "aaId": "1",
+      "aaSlug": "model-1",
+      "aaName": "one/small:high",
+      "mapping": {
+        "piId": "one/small:high",
+        "aaId": "1",
+        "aaSlug": "model-1",
+        "aaName": "one/small:high",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 20.0,
+      "cost": 0.02,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "one/small:xhigh",
+      "model": "one/small",
+      "thinking": "xhigh",
+      "pool": "primary",
+      "parentOnly": false,
+      "status": "measured",
+      "reason": null,
+      "aaId": "2",
+      "aaSlug": "model-2",
+      "aaName": "one/small:xhigh",
+      "mapping": {
+        "piId": "one/small:xhigh",
+        "aaId": "2",
+        "aaSlug": "model-2",
+        "aaName": "one/small:xhigh",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 25.0,
+      "cost": 0.04,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "one/small:max",
+      "model": "one/small",
+      "thinking": "max",
+      "pool": "primary",
+      "parentOnly": false,
+      "status": "measured",
+      "reason": null,
+      "aaId": "3",
+      "aaSlug": "model-3",
+      "aaName": "one/small:max",
+      "mapping": {
+        "piId": "one/small:max",
+        "aaId": "3",
+        "aaSlug": "model-3",
+        "aaName": "one/small:max",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 26.0,
+      "cost": 0.08,
+      "blendedPrice": 0.47000000000000003
+    },
+    {
+      "id": "two/backup:high",
+      "model": "two/backup",
+      "thinking": "high",
+      "pool": "backup",
+      "parentOnly": false,
+      "status": "measured",
+      "reason": null,
+      "aaId": "6",
+      "aaSlug": "model-6",
+      "aaName": "two/backup:high",
+      "mapping": {
+        "piId": "two/backup:high",
+        "aaId": "6",
+        "aaSlug": "model-6",
+        "aaName": "two/backup:high",
+        "reviewedAt": "2026-09-27",
+        "evidence": "https://example.test/methodology",
+        "notes": "Synthetic matched-effort fixture; not a deployment assertion."
+      },
+      "score": 24.0,
+      "cost": 0.2,
+      "blendedPrice": 0.47000000000000003
+    }
+  ],
+  "excluded": [
+    {
+      "id": "local/model",
+      "reason": "provider-outside-reviewed-hosted-pools"
+    },
+    {
+      "id": "one/api-only",
+      "reason": "not-subscription"
+    }
+  ],
+  "unusedMappings": [],
+  "views": {
+    "global": {
+      "frontier": [
+        "one/small:low",
+        "one/small:high",
+        "one/small:xhigh",
+        "one/large:medium",
+        "one/large:high"
+      ],
+      "dominance": [
+        {
+          "id": "one/small:low",
+          "dominators": []
+        },
+        {
+          "id": "one/small:high",
+          "dominators": []
+        },
+        {
+          "id": "one/small:xhigh",
+          "dominators": []
+        },
+        {
+          "id": "one/large:medium",
+          "dominators": []
+        },
+        {
+          "id": "one/small:max",
+          "dominators": [
+            "one/large:medium"
+          ]
+        },
+        {
+          "id": "one/large:high",
+          "dominators": []
+        },
+        {
+          "id": "two/backup:high",
+          "dominators": [
+            "one/small:xhigh",
+            "one/large:medium",
+            "one/small:max",
+            "one/large:high"
+          ]
+        }
+      ],
+      "adjacent": [
+        {
+          "from": "one/small:low",
+          "to": "one/small:high",
+          "intelligenceGain": 10.0,
+          "additionalCost": 0.01,
+          "costMultiplier": 2.0,
+          "costIncreasePercent": 100.0,
+          "additionalCostPerPoint": 0.001,
+          "pointsPerCostDoubling": 10.0,
+          "relation": "tradeoff"
+        },
+        {
+          "from": "one/small:high",
+          "to": "one/small:xhigh",
+          "intelligenceGain": 5.0,
+          "additionalCost": 0.02,
+          "costMultiplier": 2.0,
+          "costIncreasePercent": 100.0,
+          "additionalCostPerPoint": 0.004,
+          "pointsPerCostDoubling": 5.0,
+          "relation": "tradeoff"
+        },
+        {
+          "from": "one/small:xhigh",
+          "to": "one/large:medium",
+          "intelligenceGain": 5.0,
+          "additionalCost": 0.019999999999999997,
+          "costMultiplier": 1.5,
+          "costIncreasePercent": 50.0,
+          "additionalCostPerPoint": 0.003999999999999999,
+          "pointsPerCostDoubling": 8.547556456757274,
+          "relation": "tradeoff"
+        },
+        {
+          "from": "one/large:medium",
+          "to": "one/large:high",
+          "intelligenceGain": 1.0,
+          "additionalCost": 0.03,
+          "costMultiplier": 1.5,
+          "costIncreasePercent": 50.0,
+          "additionalCostPerPoint": 0.03,
+          "pointsPerCostDoubling": 1.7095112913514547,
+          "relation": "tradeoff"
+        }
+      ],
+      "budgetChoices": [
+        {
+          "budget": 0.001,
+          "bestScore": null,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": []
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": []
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": []
+            }
+          ]
+        },
+        {
+          "budget": 0.04,
+          "bestScore": 25.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            }
+          ]
+        },
+        {
+          "budget": 0.08,
+          "bestScore": 30.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/large:medium"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/large:medium"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/large:medium"
+              ]
+            }
+          ]
+        },
+        {
+          "budget": 1.0,
+          "bestScore": 31.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/large:high"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/large:medium"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/large:medium"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "subagents": {
+      "frontier": [
+        "one/small:low",
+        "one/small:high",
+        "one/small:xhigh",
+        "one/small:max"
+      ],
+      "dominance": [
+        {
+          "id": "one/small:low",
+          "dominators": []
+        },
+        {
+          "id": "one/small:high",
+          "dominators": []
+        },
+        {
+          "id": "one/small:xhigh",
+          "dominators": []
+        },
+        {
+          "id": "one/small:max",
+          "dominators": []
+        },
+        {
+          "id": "two/backup:high",
+          "dominators": [
+            "one/small:xhigh",
+            "one/small:max"
+          ]
+        }
+      ],
+      "adjacent": [
+        {
+          "from": "one/small:low",
+          "to": "one/small:high",
+          "intelligenceGain": 10.0,
+          "additionalCost": 0.01,
+          "costMultiplier": 2.0,
+          "costIncreasePercent": 100.0,
+          "additionalCostPerPoint": 0.001,
+          "pointsPerCostDoubling": 10.0,
+          "relation": "tradeoff"
+        },
+        {
+          "from": "one/small:high",
+          "to": "one/small:xhigh",
+          "intelligenceGain": 5.0,
+          "additionalCost": 0.02,
+          "costMultiplier": 2.0,
+          "costIncreasePercent": 100.0,
+          "additionalCostPerPoint": 0.004,
+          "pointsPerCostDoubling": 5.0,
+          "relation": "tradeoff"
+        },
+        {
+          "from": "one/small:xhigh",
+          "to": "one/small:max",
+          "intelligenceGain": 1.0,
+          "additionalCost": 0.04,
+          "costMultiplier": 2.0,
+          "costIncreasePercent": 100.0,
+          "additionalCostPerPoint": 0.04,
+          "pointsPerCostDoubling": 1.0,
+          "relation": "tradeoff"
+        }
+      ],
+      "budgetChoices": [
+        {
+          "budget": 0.001,
+          "bestScore": null,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": []
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": []
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": []
+            }
+          ]
+        },
+        {
+          "budget": 0.04,
+          "bestScore": 25.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            }
+          ]
+        },
+        {
+          "budget": 0.08,
+          "bestScore": 26.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/small:max"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            }
+          ]
+        },
+        {
+          "budget": 1.0,
+          "bestScore": 26.0,
+          "tolerances": [
+            {
+              "tolerance": 0.0,
+              "cheapestIds": [
+                "one/small:max"
+              ]
+            },
+            {
+              "tolerance": 1.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            },
+            {
+              "tolerance": 2.0,
+              "cheapestIds": [
+                "one/small:xhigh"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "pools": [
+      {
+        "pool": "primary",
+        "full": {
+          "frontier": [
+            "one/small:low",
+            "one/small:high",
+            "one/small:xhigh",
+            "one/large:medium",
+            "one/large:high"
+          ],
+          "dominance": [
+            {
+              "id": "one/small:low",
+              "dominators": []
+            },
+            {
+              "id": "one/small:high",
+              "dominators": []
+            },
+            {
+              "id": "one/small:xhigh",
+              "dominators": []
+            },
+            {
+              "id": "one/large:medium",
+              "dominators": []
+            },
+            {
+              "id": "one/small:max",
+              "dominators": [
+                "one/large:medium"
+              ]
+            },
+            {
+              "id": "one/large:high",
+              "dominators": []
+            }
+          ],
+          "adjacent": [
+            {
+              "from": "one/small:low",
+              "to": "one/small:high",
+              "intelligenceGain": 10.0,
+              "additionalCost": 0.01,
+              "costMultiplier": 2.0,
+              "costIncreasePercent": 100.0,
+              "additionalCostPerPoint": 0.001,
+              "pointsPerCostDoubling": 10.0,
+              "relation": "tradeoff"
+            },
+            {
+              "from": "one/small:high",
+              "to": "one/small:xhigh",
+              "intelligenceGain": 5.0,
+              "additionalCost": 0.02,
+              "costMultiplier": 2.0,
+              "costIncreasePercent": 100.0,
+              "additionalCostPerPoint": 0.004,
+              "pointsPerCostDoubling": 5.0,
+              "relation": "tradeoff"
+            },
+            {
+              "from": "one/small:xhigh",
+              "to": "one/large:medium",
+              "intelligenceGain": 5.0,
+              "additionalCost": 0.019999999999999997,
+              "costMultiplier": 1.5,
+              "costIncreasePercent": 50.0,
+              "additionalCostPerPoint": 0.003999999999999999,
+              "pointsPerCostDoubling": 8.547556456757274,
+              "relation": "tradeoff"
+            },
+            {
+              "from": "one/large:medium",
+              "to": "one/large:high",
+              "intelligenceGain": 1.0,
+              "additionalCost": 0.03,
+              "costMultiplier": 1.5,
+              "costIncreasePercent": 50.0,
+              "additionalCostPerPoint": 0.03,
+              "pointsPerCostDoubling": 1.7095112913514547,
+              "relation": "tradeoff"
+            }
+          ],
+          "budgetChoices": [
+            {
+              "budget": 0.001,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.04,
+              "bestScore": 25.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                }
+              ]
+            },
+            {
+              "budget": 0.08,
+              "bestScore": 30.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/large:medium"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/large:medium"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/large:medium"
+                  ]
+                }
+              ]
+            },
+            {
+              "budget": 1.0,
+              "bestScore": 31.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/large:high"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/large:medium"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/large:medium"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "subagents": {
+          "frontier": [
+            "one/small:low",
+            "one/small:high",
+            "one/small:xhigh",
+            "one/small:max"
+          ],
+          "dominance": [
+            {
+              "id": "one/small:low",
+              "dominators": []
+            },
+            {
+              "id": "one/small:high",
+              "dominators": []
+            },
+            {
+              "id": "one/small:xhigh",
+              "dominators": []
+            },
+            {
+              "id": "one/small:max",
+              "dominators": []
+            }
+          ],
+          "adjacent": [
+            {
+              "from": "one/small:low",
+              "to": "one/small:high",
+              "intelligenceGain": 10.0,
+              "additionalCost": 0.01,
+              "costMultiplier": 2.0,
+              "costIncreasePercent": 100.0,
+              "additionalCostPerPoint": 0.001,
+              "pointsPerCostDoubling": 10.0,
+              "relation": "tradeoff"
+            },
+            {
+              "from": "one/small:high",
+              "to": "one/small:xhigh",
+              "intelligenceGain": 5.0,
+              "additionalCost": 0.02,
+              "costMultiplier": 2.0,
+              "costIncreasePercent": 100.0,
+              "additionalCostPerPoint": 0.004,
+              "pointsPerCostDoubling": 5.0,
+              "relation": "tradeoff"
+            },
+            {
+              "from": "one/small:xhigh",
+              "to": "one/small:max",
+              "intelligenceGain": 1.0,
+              "additionalCost": 0.04,
+              "costMultiplier": 2.0,
+              "costIncreasePercent": 100.0,
+              "additionalCostPerPoint": 0.04,
+              "pointsPerCostDoubling": 1.0,
+              "relation": "tradeoff"
+            }
+          ],
+          "budgetChoices": [
+            {
+              "budget": 0.001,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.04,
+              "bestScore": 25.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                }
+              ]
+            },
+            {
+              "budget": 0.08,
+              "bestScore": 26.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/small:max"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                }
+              ]
+            },
+            {
+              "budget": 1.0,
+              "bestScore": 26.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "one/small:max"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "one/small:xhigh"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "pool": "backup",
+        "full": {
+          "frontier": [
+            "two/backup:high"
+          ],
+          "dominance": [
+            {
+              "id": "two/backup:high",
+              "dominators": []
+            }
+          ],
+          "adjacent": [],
+          "budgetChoices": [
+            {
+              "budget": 0.001,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.04,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.08,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 1.0,
+              "bestScore": 24.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "subagents": {
+          "frontier": [
+            "two/backup:high"
+          ],
+          "dominance": [
+            {
+              "id": "two/backup:high",
+              "dominators": []
+            }
+          ],
+          "adjacent": [],
+          "budgetChoices": [
+            {
+              "budget": 0.001,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.04,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 0.08,
+              "bestScore": null,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": []
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": []
+                }
+              ]
+            },
+            {
+              "budget": 1.0,
+              "bestScore": 24.0,
+              "tolerances": [
+                {
+                  "tolerance": 0.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                },
+                {
+                  "tolerance": 1.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                },
+                {
+                  "tolerance": 2.0,
+                  "cheapestIds": [
+                    "two/backup:high"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "blendedTokenPrice": {
+      "unit": "USD per million tokens, computed 7:2:1 cache-hit/input/output; not task cost",
+      "global": {
+        "frontier": [
+          "one/large:high"
+        ],
+        "dominance": [
+          {
+            "id": "one/large:high",
+            "dominators": []
+          },
+          {
+            "id": "one/large:medium",
+            "dominators": [
+              "one/large:high"
+            ]
+          },
+          {
+            "id": "one/small:max",
+            "dominators": [
+              "one/large:high",
+              "one/large:medium"
+            ]
+          },
+          {
+            "id": "one/small:xhigh",
+            "dominators": [
+              "one/large:high",
+              "one/large:medium",
+              "one/small:max"
+            ]
+          },
+          {
+            "id": "two/backup:high",
+            "dominators": [
+              "one/large:high",
+              "one/large:medium",
+              "one/small:max",
+              "one/small:xhigh"
+            ]
+          },
+          {
+            "id": "one/small:high",
+            "dominators": [
+              "one/large:high",
+              "one/large:medium",
+              "one/small:max",
+              "one/small:xhigh",
+              "two/backup:high"
+            ]
+          },
+          {
+            "id": "one/small:low",
+            "dominators": [
+              "one/large:high",
+              "one/large:medium",
+              "one/small:max",
+              "one/small:xhigh",
+              "two/backup:high",
+              "one/small:high"
+            ]
+          }
+        ],
+        "adjacent": [],
+        "budgetChoices": []
+      },
+      "subagents": {
+        "frontier": [
+          "one/small:max"
+        ],
+        "dominance": [
+          {
+            "id": "one/small:max",
+            "dominators": []
+          },
+          {
+            "id": "one/small:xhigh",
+            "dominators": [
+              "one/small:max"
+            ]
+          },
+          {
+            "id": "two/backup:high",
+            "dominators": [
+              "one/small:max",
+              "one/small:xhigh"
+            ]
+          },
+          {
+            "id": "one/small:high",
+            "dominators": [
+              "one/small:max",
+              "one/small:xhigh",
+              "two/backup:high"
+            ]
+          },
+          {
+            "id": "one/small:low",
+            "dominators": [
+              "one/small:max",
+              "one/small:xhigh",
+              "two/backup:high",
+              "one/small:high"
+            ]
+          }
+        ],
+        "adjacent": [],
+        "budgetChoices": []
+      }
+    }
+  },
+  "comparisons": {
+    "thinking": [
+      {
+        "from": "one/large:medium",
+        "to": "one/large:high",
+        "intelligenceGain": 1.0,
+        "additionalCost": 0.03,
+        "costMultiplier": 1.5,
+        "costIncreasePercent": 50.0,
+        "additionalCostPerPoint": 0.03,
+        "pointsPerCostDoubling": 1.7095112913514547,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:low",
+        "to": "one/small:high",
+        "intelligenceGain": 10.0,
+        "additionalCost": 0.01,
+        "costMultiplier": 2.0,
+        "costIncreasePercent": 100.0,
+        "additionalCostPerPoint": 0.001,
+        "pointsPerCostDoubling": 10.0,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:low",
+        "to": "one/small:xhigh",
+        "intelligenceGain": 15.0,
+        "additionalCost": 0.03,
+        "costMultiplier": 4.0,
+        "costIncreasePercent": 300.0,
+        "additionalCostPerPoint": 0.002,
+        "pointsPerCostDoubling": 7.5,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:low",
+        "to": "one/small:max",
+        "intelligenceGain": 16.0,
+        "additionalCost": 0.07,
+        "costMultiplier": 8.0,
+        "costIncreasePercent": 700.0,
+        "additionalCostPerPoint": 0.004375,
+        "pointsPerCostDoubling": 5.333333333333333,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:high",
+        "to": "one/small:xhigh",
+        "intelligenceGain": 5.0,
+        "additionalCost": 0.02,
+        "costMultiplier": 2.0,
+        "costIncreasePercent": 100.0,
+        "additionalCostPerPoint": 0.004,
+        "pointsPerCostDoubling": 5.0,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:high",
+        "to": "one/small:max",
+        "intelligenceGain": 6.0,
+        "additionalCost": 0.06,
+        "costMultiplier": 4.0,
+        "costIncreasePercent": 300.0,
+        "additionalCostPerPoint": 0.01,
+        "pointsPerCostDoubling": 3.0,
+        "relation": "tradeoff"
+      },
+      {
+        "from": "one/small:xhigh",
+        "to": "one/small:max",
+        "intelligenceGain": 1.0,
+        "additionalCost": 0.04,
+        "costMultiplier": 2.0,
+        "costIncreasePercent": 100.0,
+        "additionalCostPerPoint": 0.04,
+        "pointsPerCostDoubling": 1.0,
+        "relation": "tradeoff"
+      }
+    ],
+    "crossovers": [
+      {
+        "baseline": "one/small:xhigh",
+        "candidates": [
+          "one/small:max",
+          "one/large:medium",
+          "one/large:high"
+        ],
+        "missing": [],
+        "fromBaseline": [
+          {
+            "from": "one/small:xhigh",
+            "to": "one/small:max",
+            "intelligenceGain": 1.0,
+            "additionalCost": 0.04,
+            "costMultiplier": 2.0,
+            "costIncreasePercent": 100.0,
+            "additionalCostPerPoint": 0.04,
+            "pointsPerCostDoubling": 1.0,
+            "relation": "tradeoff"
+          },
+          {
+            "from": "one/small:xhigh",
+            "to": "one/large:medium",
+            "intelligenceGain": 5.0,
+            "additionalCost": 0.019999999999999997,
+            "costMultiplier": 1.5,
+            "costIncreasePercent": 50.0,
+            "additionalCostPerPoint": 0.003999999999999999,
+            "pointsPerCostDoubling": 8.547556456757274,
+            "relation": "tradeoff"
+          },
+          {
+            "from": "one/small:xhigh",
+            "to": "one/large:high",
+            "intelligenceGain": 6.0,
+            "additionalCost": 0.049999999999999996,
+            "costMultiplier": 2.25,
+            "costIncreasePercent": 125.0,
+            "additionalCostPerPoint": 0.008333333333333333,
+            "pointsPerCostDoubling": 5.128533874054364,
+            "relation": "tradeoff"
+          }
+        ],
+        "versusSameModelMax": [
+          {
+            "from": "one/small:max",
+            "to": "one/large:medium",
+            "intelligenceGain": 4.0,
+            "additionalCost": -0.020000000000000004,
+            "costMultiplier": 0.75,
+            "costIncreasePercent": -25.0,
+            "additionalCostPerPoint": null,
+            "pointsPerCostDoubling": null,
+            "relation": "destination-dominates"
+          },
+          {
+            "from": "one/small:max",
+            "to": "one/large:high",
+            "intelligenceGain": 5.0,
+            "additionalCost": 0.009999999999999995,
+            "costMultiplier": 1.125,
+            "costIncreasePercent": 12.5,
+            "additionalCostPerPoint": 0.001999999999999999,
+            "pointsPerCostDoubling": 29.42474596180859,
+            "relation": "tradeoff"
+          }
+        ]
+      }
+    ],
+    "currentPolicy": []
+  },
+  "changes": null,
+  "inputSha256": {}
+}

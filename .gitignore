@@ -11,3 +11,12 @@ node_modules
 .env
 *.env
 **/.env/
+
+# Python / uv (scripts/pareto)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml

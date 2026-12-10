@@ -1,0 +1,84 @@
+[project]
+name = "pareto"
+version = "0.1.0"
+description = "Measure which model and thinking-effort configurations give the most intelligence for their cost"
+readme = "README.md"
+requires-python = ">=3.15.2"
+dependencies = ["pydantic>=2.14.4"]
+
+[project.scripts]
+pareto = "pareto.cli:main"
+
+[build-system]
+requires = ["uv-build>=0.13.10"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["coverage>=7.17.5", "pytest>=9.2.0", "pytest-cov>=7.1.0", "ruff>=0.17.6", "ty>=0.0.109"]
+build = ["uv-build>=0.13.10"]
+
+[tool.ruff]
+target-version = "py315"
+line-length = 88
+preview = false
+unsafe-fixes = false
+
+[tool.ruff.lint]
+select = [
+    "E4", "E7", "E9", "F", # Core correctness
+    "I",                   # Import sorting
+    "UP",                  # Modern Python
+    "B",                   # Common bug patterns
+    "SIM",                 # Simplifications
+    "ANN",                 # Function annotations, including tests
+    "RUF100",              # Unused noqa directives
+    "PGH003",              # Blanket type-ignore directives
+    "PGH004",              # Blanket noqa directives
+]
+
+[tool.ty.environment]
+python-version = "3.15"
+
+[tool.ty.rules]
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+redundant-cast = "error"
+unused-ignore-comment = "error"
+blanket-ignore-comment = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+strict = true
+addopts = [
+    "-ra",
+    "--import-mode=importlib",
+    "--disable-plugin-autoload",
+    "-p", "pytest_cov",
+    "--cov",
+    "--cov-report=term-missing",
+    "--cov-report=xml",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["pareto"]
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 90
+precision = 2
+show_missing = true
+skip_covered = true
+
+[tool.uv]
+required-version = ">=0.13.6"
+default-groups = ["dev", "build"]
+
+[tool.uv.workspace]
+members = []

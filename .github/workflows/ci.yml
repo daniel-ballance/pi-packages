@@ -41,8 +41,11 @@ jobs:
         with:
           version: latest
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
       - name: Show runtime
-        run: node --version && npm --version && "$PACKAGE_MANAGER" --version
+        run: node --version && npm --version && "$PACKAGE_MANAGER" --version && uv --version
 
       - name: Install package dependencies
         run: ./scripts/ci-install.sh locked

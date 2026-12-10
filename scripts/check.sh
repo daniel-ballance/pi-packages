@@ -62,6 +62,29 @@ python3 -B -m unittest discover -s global/tests
 printf '\n%s\n' '== lint-skill: test =='
 "$PACKAGE_MANAGER" --prefix scripts/lint-skill run test
 
+printf '\n%s\n' '== pareto: skill lint =='
+node scripts/lint-skill/lint-skill.mjs --strict .pi/skills/pareto
+
+printf '\n%s\n' '== pareto: check & test =='
+UV_BIN="${UV:-}"
+if [[ -z "$UV_BIN" ]] && command -v mise >/dev/null 2>&1; then
+  UV_BIN="$(mise which uv 2>/dev/null || true)"
+fi
+if [[ -z "$UV_BIN" ]]; then
+  UV_BIN="$(command -v uv || true)"
+fi
+if [[ -z "$UV_BIN" ]]; then
+  printf '%s\n' 'uv is required to verify scripts/pareto' >&2
+  exit 1
+fi
+(
+  cd "$ROOT/scripts/pareto"
+  "$UV_BIN" run --locked ruff format --check . ../../.pi/skills/pareto/scripts
+  "$UV_BIN" run --locked ruff check . ../../.pi/skills/pareto/scripts
+  "$UV_BIN" run --locked ty check . ../../.pi/skills/pareto/scripts
+  "$UV_BIN" run --locked python -m pytest
+)
+
 shopt -s nullglob
 package_jsons=(packages/*/package.json)
 if ((${#package_jsons[@]} == 0)); then

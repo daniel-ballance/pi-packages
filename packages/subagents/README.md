@@ -39,7 +39,7 @@ wake-ups and the subagent UI. This package is for running Pi directly.
 
 In terminal TUI and RPC modes, this extension contributes `/skill:subagents` during resource discovery. Use it to choose policy scope, configure exact providers/models/tools/resources, diagnose unavailable compositions, and operate persistent children. The [skill](skills/subagents/SKILL.md) includes [complete example policies](skills/subagents/reference/configuration.md).
 
-This is parent-side guidance, not automatic configuration or child resource inheritance. It does not overwrite user policies or grant permissions. Example model IDs are placeholders and must be replaced with exact available Pi identities. Model-selection research and analysis tooling are maintained separately in Pareto; they are not shipped or required by this execution package.
+This is parent-side guidance, not automatic configuration or child resource inheritance. It does not overwrite user policies or grant permissions. Example model IDs are placeholders and must be replaced with exact available Pi identities. Model-selection research and frontier analysis tooling are not shipped or required by this execution package; in this repository they live in the project-local `pareto` skill.
 
 ## Allowlist: `subagents.json`
 

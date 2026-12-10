@@ -12,7 +12,7 @@ Resolve file links relative to this skill directory, not the working directory. 
 - **Set up or change policy:** [configuration reference](reference/configuration.md), including complete global, project and local-provider examples.
 - **Full implementation contract:** [package README](../../README.md). If behavior has changed, inspect the installed package rather than inventing policy keys.
 
-Model-selection research is maintained separately in Pareto. This skill covers execution configuration and supervision, not rankings or research workflows.
+Model-selection research and frontier analysis are not part of this execution skill; this skill covers execution configuration and supervision, not rankings or research workflows.
 
 ## First establish the user's intent
 

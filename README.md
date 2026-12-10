@@ -88,4 +88,4 @@ git config core.hooksPath scripts/git-hooks
 
 Except for branch deletions, the hook requires the pushed commit to match `HEAD` and tracked files to match that commit. It runs `./scripts/check.sh` in the working tree. It does not check for untracked files. Fix a failed check rather than bypass the hook. The hook setting is shared by the clone's worktrees.
 
-Model-selection research remains in the separate Pareto project at `~/Work/pareto`. It is not a runtime dependency and does not apply execution policy. The child policy is a whole-file allowlist, not an OS sandbox.
+Model-selection research and frontier analysis live in this repository's project-local [`.pi/skills/pareto`](.pi/skills/pareto/SKILL.md) skill and [`scripts/pareto`](scripts/pareto/README.md) engine. They belong to no shipped Pi package, are not a runtime dependency, and do not apply execution policy. The child policy is a whole-file allowlist, not an OS sandbox.

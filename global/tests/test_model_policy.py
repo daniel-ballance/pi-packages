@@ -3,19 +3,14 @@ import unittest
 from pathlib import Path
 
 GLOBAL = Path(__file__).resolve().parents[1]
+REPO = GLOBAL.parent
+MODEL_SELECTION = json.loads((REPO / ".pi/skills/pareto/model-selection.json").read_text())
 EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-# The owner's realm, kept in step with Pareto's .pi/model-selection.json. The first matching
-# rule decides; a model no rule matches is outside the realm.
-REALM_EXCLUDE = ("claude/claude-haiku", "anthropic/claude-haiku", "google-ai-ultra/gemini-4-hydrogen")
-REALM_EFFORTS = (
-    ("openai-codex/gpt-6-luna", "medium", "max"),
-    ("openai-codex/", "low", "max"),
-    ("openai/", "low", "max"),
-    ("claude/", "low", "high"),
-    ("anthropic/", "low", "high"),
-    ("xai/", "low", "high"),
-    ("google-ai-ultra/gemini-4-neon", "low", "medium"),
-    ("google-ai-ultra/gemini-4-", "low", "xhigh"),
+# The owner's realm, loaded directly from .pi/skills/pareto/model-selection.json.
+# The first matching rule decides; a model no rule matches is outside the realm.
+REALM_EXCLUDE = tuple(MODEL_SELECTION["realm"]["exclude"])
+REALM_EFFORTS = tuple(
+    (rule["match"], rule["min"], rule["max"]) for rule in MODEL_SELECTION["realm"]["efforts"]
 )
 PARENT_ONLY = ("claude-fable", "-astra", "-carbon")
 
@@ -72,6 +67,14 @@ class ModelPolicyTest(unittest.TestCase):
 
     def test_scoped_models_are_realm_families(self):
         self.assertEqual([model for model in read("settings.json")["enabledModels"] if rule_for(model) is None], [])
+
+    def test_parent_only_models_match_family_guards(self):
+        unmatched = [
+            model
+            for model in MODEL_SELECTION["parentOnlyModels"]
+            if not any(guard in model for guard in PARENT_ONLY)
+        ]
+        self.assertEqual(unmatched, [])
 
 
 if __name__ == "__main__":
