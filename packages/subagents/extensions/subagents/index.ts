@@ -283,7 +283,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("send"),
     description: "Prompt a live child. If busy, choose steer (at a tool boundary) or followUp (after current work). Returns acceptance, not a reply.",
     parameters: Type.Object({ id, message, behavior: Type.Optional(Type.Unsafe<"steer" | "followUp">({ type: "string", enum: ["steer", "followUp"] })) }),
-    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).send(args.id, args.message, args.behavior), ctx); },
+    outputSchema: openObject,
+    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).send(args.id, args.message, args.behavior), ctx, true); },
   });
   pi.registerTool({
     name: "subagent_read", label: "Read Subagent",
@@ -292,13 +293,15 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("read"),
     description: "Read child updates and dialogs; since replays updates only. For full report pages pass readFull, then nextRead until absent. The last page consumes the report.",
     parameters: Type.Object({ id, since: Type.Optional(Type.Integer({ minimum: 0 })), page: Type.Optional(Type.String({ description: "Opaque report page handle from readFull or nextRead." })) }, { additionalProperties: false }),
+    outputSchema: openObject,
     async execute(_call, args, _signal, _update, ctx) {
       const manager = get(ctx);
       if (args.page !== undefined && args.since !== undefined) throw new Error("Use page for report text or since for update replay, not both");
       const { data, acknowledge } = args.page === undefined
         ? manager.inbox.prepareRead(args.id, args.since) : manager.inbox.readReportPage(args.id, args.page);
       acknowledge();
-      return { content: [{ type: "text", text: JSON.stringify(data) }], details: data };
+      const text = JSON.stringify(data);
+      return { content: [{ type: "text", text }], structuredContent: JSON.parse(text), details: data };
     },
   });
   const rootLatch = messageLatch(pi);
@@ -334,7 +337,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("abort"),
     description: "Cancel queued and current work on a live child, keeping its process available for redirection.",
     parameters: Type.Object({ id }),
-    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).abort(args.id), ctx); },
+    outputSchema: openObject,
+    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).abort(args.id), ctx, true); },
   });
   pi.registerTool({
     name: "subagent_close", label: "Close Subagent",
@@ -343,7 +347,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("close"),
     description: "Stop the child. Keeps saved conversations, results and worktrees; dismisses ordinary notices.",
     parameters: Type.Object({ id }),
-    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).close(args.id), ctx); },
+    outputSchema: openObject,
+    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).close(args.id), ctx, true); },
   });
   pi.registerTool({
     name: "subagent_resume", label: "Resume Subagent",
@@ -352,7 +357,8 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("resume"),
     description: "Restart a stopped child's saved conversation under current policy; optionally send a new message. No automatic replay.",
     parameters: Type.Object({ id, message: Type.Optional(message) }, { additionalProperties: false }),
-    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).resume(args.id, args.message), ctx); },
+    outputSchema: openObject,
+    async execute(_call, args, _signal, _update, ctx) { return result(await get(ctx).resume(args.id, args.message), ctx, true); },
   });
   pi.registerTool({
     name: "subagent_respond", label: "Respond to Subagent UI",
@@ -361,9 +367,10 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
     ...render("respond"),
     description: "Answer a dialog from subagent_read with one of value, confirmed or cancelled. Ask the user for human decisions. Queued does not confirm receipt.",
     parameters: Type.Object({ id, requestId: Type.String(), value: Type.Optional(Type.String()), confirmed: Type.Optional(Type.Boolean()), cancelled: Type.Optional(Type.Boolean()) }),
+    outputSchema: openObject,
     async execute(_call, { id, requestId, ...response }, _signal, _update, ctx) {
       if (Object.values(response).filter(v => v !== undefined).length !== 1) throw new Error("Supply exactly one of value, confirmed, cancelled");
-      return result(await get(ctx).respond(id, requestId, response), ctx);
+      return result(await get(ctx).respond(id, requestId, response), ctx, true);
     },
   });
 

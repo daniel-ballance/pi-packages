@@ -507,6 +507,27 @@ test("config snapshot changes only after reload, availability is rechecked every
   } finally { f.cleanup(); }
 });
 
+test("codemode is allowed as a built-in extension tool and loads builtin:codemode before the guard", () => {
+  const f = fixture();
+  try {
+    f.environment.tools = () => ["read", "codemode", "tool_search"];
+    f.environment.toolSources = () => ({ read: "builtin:read", codemode: "builtin:codemode", tool_search: "builtin:tool-search" });
+    f.put(f.global, { version: 1, models: TEST_MODELS, tools: ["read", "codemode", "tool_search"], alwaysTools: ["codemode"] });
+    const policy = new SubagentPolicy(f.environment);
+    const catalog = policy.catalog();
+    assert.deepEqual(catalog.tools, ["read", "codemode"]);
+    assert.deepEqual(catalog.alwaysTools, ["codemode"]);
+    assert.equal(catalog.toolExtensions.codemode, undefined);
+    assert.ok(policy.diagnostics.some(d => d.includes("tool_search") && d.includes("unsupported built-in extension tool")));
+    const compiled = policy.compile(f.cwd, { model: TEST_MODELS[0].id, tools: ["read"] });
+    assert.deepEqual(compiled.tools, ["read", "codemode"]);
+    assert.deepEqual(compiled.toolSources, { read: "builtin:read", codemode: "builtin:codemode" });
+    const builtinIdx = compiled.cliArgs!.indexOf("builtin:codemode");
+    assert.ok(builtinIdx > 0 && compiled.cliArgs![builtinIdx - 1] === "-e", "loads -e builtin:codemode");
+    assert.equal(compiled.cliArgs!.at(-1), f.environment.guardPath, "child guard remains last");
+  } finally { f.cleanup(); }
+});
+
 test("a trusted parent does not override an explicit trust denial saved for a child subdirectory", async () => {
   const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
   const f = fixture();

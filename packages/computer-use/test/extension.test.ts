@@ -51,6 +51,9 @@ test('tools are normal direct registrations and clean up on session lifecycle ch
     assert.equal((tool as unknown as { executionMode?: string }).executionMode, 'sequential');
   }
   assert.ok((f.tools.get('computer_use') as unknown as { outputSchema?: unknown }).outputSchema);
+  const guidelines = (f.tools.get('computer_use') as unknown as { promptGuidelines?: string[] }).promptGuidelines ?? [];
+  assert.ok(guidelines.some(line => line.includes('computer_use') && line.includes('image(') && line.includes('result.images')),
+    'computer_use guides codemode scripts to pass result.images to image() instead of returning raw base64');
   assert.equal(session.connected, false);
   await f.commands.get('computer-use')!.handler('', f.ctx);
   assert.match(f.notices[0], /ready/);

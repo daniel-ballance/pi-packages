@@ -44,6 +44,9 @@ export function registerComputerUse(
     name: 'computer_use',
     label: 'Computer Use',
     description: 'Use macOS apps locally or over configured SSH through the installed OpenAI Computer Use Companion. Executes JavaScript in a persistent signed runtime with the initialized cua API. Start with await cua.getState() for inventory or var app = await cua.getApp("Calculator") for an app; these calls return the API documentation and UI state. Follow the returned API documentation. Use nodeRepl.write(value) for additional text and await nodeRepl.emitImage(image) for additional images; the cua APIs already emit their state. Variables persist across calls. After compaction call await cua.rewriteDocumentation(). Run calls sequentially and refresh app state after actions. These are ordinary Pi tools with automatic session-only app consent and no Pi approval prompts.',
+    promptGuidelines: [
+      'When calling computer_use from a codemode script, pass each item in result.images to image(img) and return only result.text (and fullOutput/fullOutputError if set). Never return, text(), or console.log() result.images or the whole result object: images hold base64 data that cannot be read as text.',
+    ],
     executionMode: 'sequential',
     parameters: Type.Object({
       code: Type.String({ minLength: 1, description: 'JavaScript using the initialized cua API.' }),

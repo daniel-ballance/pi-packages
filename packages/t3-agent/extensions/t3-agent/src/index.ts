@@ -53,6 +53,10 @@ export default function t3Agent(pi: ExtensionAPI, env: Environment = process.env
 
   pi.on("resources_discover", discoverResources);
 
+  const isCodemodeOnly = () =>
+    typeof pi.getSettings === "function"
+    && pi.getSettings()?.codemode?.mode === "only"
+    && pi.getActiveTools().includes("codemode");
   const activeT3Tools = () => pi.getActiveTools().filter(name => name.startsWith(T3_PREFIX));
   const activeToolsReport = () => {
     const names = activeT3Tools().map(name => name.slice(T3_PREFIX.length));
@@ -61,7 +65,7 @@ export default function t3Agent(pi: ExtensionAPI, env: Environment = process.env
   const applyLoadout = (ctx: ExtensionContext) => {
     const allTools = pi.getAllTools().filter(tool => manageableTool(tool, ctx.model?.api));
     const eligible = new Set(allTools.map(tool => tool.name));
-    const desired = desiredTools({ loadout: loadout(), extra: config.tools, mode, ledger, allTools });
+    const desired = desiredTools({ loadout: loadout(), extra: config.tools, mode, ledger, allTools, codemodeOnly: isCodemodeOnly() });
     const before = pi.getActiveTools();
     const next = nextActive(before, desired, new Set([...managed].filter(name => eligible.has(name))));
     if (next.changed) pi.setActiveTools(next.active);
@@ -137,10 +141,14 @@ export default function t3Agent(pi: ExtensionAPI, env: Environment = process.env
     }
     workspace = await readWorkspace(ctx.cwd);
     applyLoadout(ctx);
+    const activeTools = pi.getActiveTools();
+    const codemodeOnly = isCodemodeOnly();
     const section = buildSection({
       mode,
       workspace,
-      active: activeT3Tools().length,
+      active: activeTools.filter(name => name.startsWith(T3_PREFIX)).length,
+      toolSearch: activeTools.includes("tool_search"),
+      codemodeOnly,
       ledger: ledger.render(),
     });
     const options = event.systemPromptOptions;
@@ -198,11 +206,12 @@ export default function t3Agent(pi: ExtensionAPI, env: Environment = process.env
     // T3's guidance: close a tab you opened before you reply. Remind once per run.
     reminded = true;
     const tabs = stale.map(id => `\`${id}\``).join(", ");
+    const closeTool = isCodemodeOnly() ? "`tools.mcp__t3_code__t3_preview_close` inside a codemode script" : "`t3_preview_close`";
     return {
       entries: [...entries, {
         type: "custom_message",
         customType: REMINDER_TYPE,
-        content: `Automated note from the t3-agent extension, not from the user: you opened T3 preview tab ${tabs} during this turn and it is still open. Close it with \`t3_preview_close\` before you reply, unless the user asked to keep it open or is using it; in that case reply without closing it.`,
+        content: `Automated note from the t3-agent extension, not from the user: you opened T3 preview tab ${tabs} during this turn and it is still open. Close it with ${closeTool} before you reply, unless the user asked to keep it open or is using it; in that case reply without closing it.`,
         display: false,
       }],
       continue: true,

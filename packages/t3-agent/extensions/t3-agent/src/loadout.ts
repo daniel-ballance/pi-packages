@@ -44,14 +44,18 @@ export interface LoadoutInput {
   mode: RuntimeMode;
   ledger: Ledger;
   allTools: readonly ToolInfo[];
+  /** When true (`codemode.mode === "only"` with `codemode` active), keep deferred T3 tools deferred so they stay script-only. */
+  codemodeOnly?: boolean;
 }
 
 /** Every tool name this package wants declared, limited to tools that exist. */
-export function desiredTools({ loadout, extra, mode, ledger, allTools }: LoadoutInput): string[] {
+export function desiredTools({ loadout, extra, mode, ledger, allTools, codemodeOnly }: LoadoutInput): string[] {
   const t3 = allTools.filter(tool => tool.name.startsWith(T3_PREFIX) && tool.exposure !== "hidden").map(tool => tool.name);
-  const wanted = loadout === "full"
-    ? t3
-    : [...LOADOUT_TOOLS[loadout], ...extra, ...contextualTools(ledger)].map(name => T3_PREFIX + name).filter(name => t3.includes(name));
+  const wanted = codemodeOnly
+    ? []
+    : loadout === "full"
+      ? t3
+      : [...LOADOUT_TOOLS[loadout], ...extra, ...contextualTools(ledger)].map(name => T3_PREFIX + name).filter(name => t3.includes(name));
   // Under supervision bash asks the user each time; grep, find and ls never do.
   const builtins = asksForBash(mode)
     ? READ_ONLY_BUILTINS.filter(name => allTools.some(tool => tool.name === name && tool.sourceInfo?.path === `builtin:${name}`))

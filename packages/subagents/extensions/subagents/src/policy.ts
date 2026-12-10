@@ -46,7 +46,7 @@ const MENU: { id: string; description: string }[] = [
 export const DEFAULT_POLICY: PolicyFile = {
   version: 1,
   models: MENU,
-  tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "todo"],
+  tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "todo", "codemode"],
   extensions: [], skills: [], promptTemplates: [], themes: [],
   alwaysExtensions: [], alwaysTools: [],
   systemPrompt: true, appendSystemPrompt: true, contextFiles: true,
@@ -102,6 +102,7 @@ export function builtInPolicy(loaded: LoadedExtensions = new Map()): PolicyFile 
 const RESOURCES = ["extensions", "skills", "promptTemplates", "themes"] as const;
 const KNOWN = new Set([...Object.keys(DEFAULT_POLICY), "providerExtensions"]);
 const BUILTIN_TOOLS = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "powershell"]);
+const BUILTIN_EXTENSION_TOOLS = new Set(["codemode"]);
 
 export function splitModel(value: string) {
   const slash = value.indexOf("/");
@@ -199,12 +200,16 @@ export class SubagentPolicy {
     if (value.startsWith(LOADED)) return resolveLoaded(this.environment.loadedExtensions?.() ?? new Map(), value.slice(LOADED.length));
     return realpathSync(resolve(base, value.startsWith("~/") ? resolve(homedir(), value.slice(2)) : value));
   }
-  /** Source the child guard must see, plus the explicit extension file (if any) that supplies it. */
-  private toolGrant(tool: string, parentSources: Record<string, string>, extensions: string[]): { source?: string; extension?: string } {
+  /** Source the child guard must see, plus the explicit extension (file or built-in) that supplies it. */
+  private toolGrant(tool: string, parentSources: Record<string, string>, extensions: string[]): { source?: string; extension?: string; builtinExtension?: string } {
     const source = parentSources[tool];
-    if (!source) return {};
+    if (!source) {
+      if (BUILTIN_EXTENSION_TOOLS.has(tool)) return { source: `builtin:${tool}`, builtinExtension: `builtin:${tool}` };
+      return {};
+    }
     if (source.startsWith("builtin:")) {
       if (source === `builtin:${tool}` && BUILTIN_TOOLS.has(tool)) return { source };
+      if (source === `builtin:${tool}` && BUILTIN_EXTENSION_TOOLS.has(tool)) return { source, builtinExtension: source };
       throw new Error(`Tool ${tool} is an unsupported built-in extension tool`);
     }
     const file = this.path(source);
@@ -429,16 +434,19 @@ export class SubagentPolicy {
     if (contextFiles && !catalog.contextFiles) throw new Error("Context-file loading is not permitted");
     if (!contextFiles) cliArgs.push("--no-context-files");
     const toolSources: Record<string, string> = {};
+    const builtinExtensions = new Set<string>();
     const parentSources = this.environment.toolSources?.() ?? {};
     for (const tool of selection.tools) {
-      const { source, extension } = this.toolGrant(tool, parentSources, catalog.extensions);
+      const { source, extension, builtinExtension } = this.toolGrant(tool, parentSources, catalog.extensions);
       if (extension && !selection.extensions?.includes(extension)) throw new Error(`Tool ${tool} requires selecting ${extension}`);
+      if (builtinExtension) builtinExtensions.add(builtinExtension);
       if (source) toolSources[tool] = source;
     }
     const providerFile = this.config!.providerExtensions?.[splitModel(selection.model).provider];
     if (!providerFile && !(selection.extensions ?? []).length && this.environment.extensionProviders?.().includes(splitModel(selection.model).provider)) {
       throw new Error(`${selection.model} comes from a provider an extension registers, and Children start without extensions: select that extension, or ask the user to map the provider in providerExtensions.`);
     }
+    for (const builtinExtension of builtinExtensions) cliArgs.push("-e", builtinExtension);
     cliArgs.push("-e", this.environment.guardPath);
     return {
       cwd: directory, model: selection.model, tools: selection.tools, inheritExtensions: false,

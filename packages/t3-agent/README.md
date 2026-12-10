@@ -22,7 +22,7 @@ T3 injects its own extension into every Pi it launches. The bridge owns the MCP 
 
 The section is rebuilt before each prompt. Git checks the checkout, branch, upstream and origin/HEAD again; the worktree listing is reused while the checkout paths match. Pi can resend changed sections to providers that support mid-conversation system messages.
 
-**A T3 tool loadout.** The model can discover deferred tools with `tool_search` or call known ones in codemode. A loadout activates a chosen set up front. Codemode-only can hide declarations without deactivating the tools:
+**A T3 tool loadout.** Outside `codemode.mode: "only"`, the model can discover deferred tools with `tool_search` or call known ones in codemode, and a loadout activates a chosen set up front. In `codemode.mode: "only"` with `codemode` active, Pi hides active `direct` tools automatically while activated `deferred` tools would remain directly declared, so `t3-agent` leaves deferred T3 tools deferred (they are already callable from codemode scripts via `api()` and `tools.mcp__t3_code__<name>`) and still activates read-only built-ins (`grep`, `find`, `ls`) under supervision:
 
 | Loadout | Activates |
 | --- | --- |
