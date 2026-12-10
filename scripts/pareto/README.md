@@ -1,7 +1,6 @@
 # pareto
 
-Read-only Python evidence and frontier analysis engine backing the repository's
-project-local [`pareto` skill](../../.pi/skills/pareto/SKILL.md). It belongs to
+Read-only Python evidence and frontier analysis engine used with `.pi/skills/pareto/`. It belongs to
 no Pi package and is not installed for external users.
 
 ## Commands
@@ -21,9 +20,7 @@ pages; install its browser once per Playwright release:
 uv run --project scripts/pareto --locked playwright install --only-shell chromium
 ```
 
-See
-[`.pi/skills/pareto/references/frontier-analysis.md`](../../.pi/skills/pareto/references/frontier-analysis.md)
-for schemas, limits, and private-artifact rules.
+See `pareto --help` and `.pi/skills/pareto/scripts/describe_models.py` for schemas and CLI flags.
 
 ## Verification
 
