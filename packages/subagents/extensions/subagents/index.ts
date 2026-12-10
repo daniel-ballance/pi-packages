@@ -329,7 +329,17 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
       if (action === "diagnostics") {
         const policy = getPolicy(ctx);
         policy.catalog();
-        ctx.ui.notify(`Policy: ${policy.source}\n${policy.diagnostics.join("\n") || "No policy diagnostics."}`, policy.diagnostics.length ? "warning" : "info");
+        const lines = [
+          `Policy: ${policy.source}`,
+          policy.diagnostics.join("\n") || "No policy diagnostics.",
+          ...(policy.ignoredModels.length
+            ? [
+                `Ignored unavailable models (${policy.ignoredModels.length}):`,
+                ...policy.ignoredModels.map(entry => `  ${entry.id} (${entry.reason})`),
+              ]
+            : []),
+        ];
+        ctx.ui.notify(lines.join("\n"), policy.diagnostics.length ? "warning" : "info");
         return;
       }
       if (action === "confirm-stopped" && target) {

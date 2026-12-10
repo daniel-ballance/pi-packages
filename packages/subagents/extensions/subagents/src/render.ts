@@ -46,7 +46,7 @@ function catalogLines(data: Data, theme: Theme): string[] {
   if (tools.length) lines.push(theme.fg("dim", `tools: ${tools.slice(0, 8).map(inline).join(", ")}${tools.length > 8 ? ", …" : ""}`));
   const always = [...array(data.alwaysExtensions), ...array(data.alwaysTools)].map(inline);
   if (always.length) lines.push(theme.fg("dim", `always loaded: ${always.slice(0, 6).join(", ")}${always.length > 6 ? ", …" : ""}`));
-  if (count(data.omittedEntries)) lines.push(theme.fg("warning", `${data.omittedEntries} unavailable option(s) · /subagents diagnostics`));
+  if (count(data.omittedEntries)) lines.push(theme.fg("warning", `${data.omittedEntries} policy diagnostic(s) · /subagents diagnostics`));
   return lines;
 }
 
