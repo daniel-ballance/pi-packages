@@ -223,3 +223,16 @@ test("expanded call exposes full continuation and sanitizes terminal controls", 
     assert.ok(lines.every(line => line.length <= 40));
   } finally { r.close(); }
 });
+
+test("direct /self-reload skips UI calls when hasUI is false", async () => {
+  const old = runtime();
+  let fresh: ReturnType<typeof runtime> | undefined;
+  try {
+    await old.commands.get("self-reload")!.handler("Continue headlessly", {
+      ...old.ctx, hasUI: false, waitForIdle: async () => {},
+      get ui() { throw new Error("touched ui without hasUI"); },
+      reload: async () => { old.close(); fresh = runtime(); },
+    } as unknown as ExtensionCommandContext);
+    assert.equal(fresh!.messages.length, 1);
+  } finally { old.close(); fresh?.close(); }
+});

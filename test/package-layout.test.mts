@@ -5,7 +5,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { gitAt, gitEnv } from "./git-env.mjs";
 import { piSdk } from "./pi-sdk.mjs";
@@ -33,6 +33,11 @@ const packageDirs: Record<string, string> = {
   "t3-agent": "packages/t3-agent",
 };
 const hosts = ["cli", "t3"] as const;
+const sharedCopies = JSON.parse(readFileSync(join(root, "shared/copies.json"), "utf8")) as Record<string, string[]>;
+const hostAwarePackages = new Set([
+  "ask-user",
+  ...(sharedCopies["host.ts"] ?? []).map(target => target.split("/")[1]).filter((name): name is string => Boolean(name)),
+]);
 const nativeSkills = (host: typeof hosts[number]) => host === "cli" ? ["subagents"] : [];
 
 async function load(packages: string[], base: string, options: { host?: typeof hosts[number]; agentDir?: string; extensions?: string[] } = {}) {
@@ -218,7 +223,7 @@ for (const [name, dir] of Object.entries(packageDirs)) test(`${name} packs and l
     const { packed, files } = unpack(source, temp, manifest.dependencies);
     const extensions = manifest.pi.extensions.map((entry: string) => entry.replace(/^\.\//, ""));
     assert.ok(extensions.length, `${name} declares an extension`);
-    for (const host of ["ask-user", "subagents", "t3-agent", "todo"].includes(name) ? hosts : ["cli"] as const) {
+    for (const host of hostAwarePackages.has(name) ? hosts : ["cli"] as const) {
       const result = await load([packed], packed, { host });
       assert.deepEqual(result.extensions, extensions);
       assert.deepEqual(result.skillDiagnostics, []);

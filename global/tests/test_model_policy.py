@@ -22,6 +22,7 @@ DESCRIPTION = re.compile(
 )
 ROLE_LIMIT = 220
 ANALYSIS_WORDS = re.compile(r"dominat|frontier|pareto|realm|ladder|percentile|TODO", re.IGNORECASE)
+FORBIDDEN_SETTINGS_KEYS = frozenset({"deviceId", "apiKey", "token", "secret", "password"})
 POOL_OF = {
     provider: pool["id"]
     for pool in MODEL_SELECTION["subscriptionPools"]
@@ -106,8 +107,8 @@ class ModelPolicyTest(unittest.TestCase):
             role = match.group("role")
             if len(role) > ROLE_LIMIT:
                 problems.append(f"{model['id']}: role is {len(role)} characters (limit {ROLE_LIMIT})")
-            if ANALYSIS_WORDS.search(role) or "/" in role:
-                problems.append(f"{model['id']}: role uses analysis words or a model id")
+            if ANALYSIS_WORDS.search(role) or "/" in role or re.search(r"\d", role):
+                problems.append(f"{model['id']}: role uses analysis words, digits, or a model id")
             same_pool_next = index + 1 < len(models) and pools[index + 1] == pools[index]
             expected = models[index + 1]["id"] if same_pool_next else None
             if match.group("next") != expected:
@@ -126,6 +127,18 @@ class ModelPolicyTest(unittest.TestCase):
             if not any(guard in model for guard in PARENT_ONLY)
         ]
         self.assertEqual(unmatched, [])
+
+    def test_global_settings_has_no_machine_secrets(self):
+        settings = read("settings.json")
+        leaked = sorted(FORBIDDEN_SETTINGS_KEYS.intersection(settings))
+        self.assertEqual(leaked, [], f"global/settings.json must not commit machine/credential keys: {leaked}")
+
+    def test_builtin_subagent_policy_is_inside_the_realm(self):
+        readme = (REPO / "packages/subagents/README.md").read_text()
+        match = re.search(r"```json\n([\s\S]*?)\n```", readme)
+        self.assertIsNotNone(match, "packages/subagents/README.md must document DEFAULT_POLICY")
+        default_policy = json.loads(match.group(1))
+        self.assertEqual(outside_realm(model["id"] for model in default_policy["models"]), [])
 
 
 if __name__ == "__main__":

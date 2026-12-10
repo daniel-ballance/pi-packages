@@ -131,7 +131,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
   const startSession = (ctx: ExtensionContext) => {
     context = ctx;
     restoreFooter?.();
-    if (ctx.mode === "tui") {
+    if (ctx.mode === "tui" && ctx.hasUI) {
       restoreFooter = installFooterDecoration(FooterComponent.prototype,
         () => footerLabel, text => ctx.ui.theme.fg("dim", text));
     }
@@ -148,13 +148,13 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
           customType: "subagent-report", content: batch.content, display: true,
           details: { noticeKeys: batch.notices.map(notice => notice.key) },
         }, { deliverAs: "followUp", triggerTurn: true }),
-        error: error => ctx.ui.notify(`Subagent report delivery failed; unread reports retained: ${error}`, "warning"),
+        error: error => { if (context?.hasUI) context.ui.notify(`Subagent report delivery failed; unread reports retained: ${error}`, "warning"); },
       });
       notifications.wake();
       refresh();
       const policy = getPolicy(ctx);
       policy.catalog();
-      if (policy.diagnostics.length) ctx.ui.notify(`Subagent policy: ${policy.diagnostics.length} diagnostic(s). See /subagents diagnostics.`, "warning");
+      if (policy.diagnostics.length && ctx.hasUI) ctx.ui.notify(`Subagent policy: ${policy.diagnostics.length} diagnostic(s). See /subagents diagnostics.`, "warning");
     }
   };
   pi.on("session_start", (_event, ctx) => startSession(ctx));
@@ -380,6 +380,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
       const [action, target] = args.trim().split(/\s+/);
       const manager = get(ctx);
       if (action === "diagnostics") {
+        if (!ctx.hasUI) return;
         const policy = getPolicy(ctx);
         policy.catalog();
         const lines = [
@@ -396,6 +397,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
         return;
       }
       if (action === "confirm-stopped" && target) {
+        if (!ctx.hasUI) throw new Error("Interactive UI is required to confirm a detached stop.");
         const child = manager.get(target);
         if (await ctx.ui.confirm("Confirm detached process is gone?", `Have you independently checked that ${child.name} (${target}, recorded PID ${child.pid ?? "unknown"}) is no longer running? This releases its slot without signalling any process.`)) {
           manager.confirmDetachedStop(target);
@@ -405,10 +407,11 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
       }
       if (action === "abort" && target) {
         await manager.abort(target);
-        ctx.ui.notify(`Aborted active work for ${target}.`, "info");
+        if (ctx.hasUI) ctx.ui.notify(`Aborted active work for ${target}.`, "info");
         return;
       }
       if (action === "kill" && target) {
+        if (!ctx.hasUI) throw new Error("Interactive UI is required to confirm killing a subagent.");
         const child = manager.get(target);
         if (!await ctx.ui.confirm("Kill subagent process?", `Force-stop ${child.name} (${child.id})? Saved history remains, edits are not rolled back, and detached subprocesses may remain.`)) return;
         await manager.kill(target);
@@ -416,6 +419,7 @@ function initializeSubagents(pi: ExtensionAPI, initialContext: ExtensionContext)
         return;
       }
       if (action && action !== "list") throw new Error("Usage: /subagents [list | diagnostics | abort <id> | kill <id> | confirm-stopped <id>].");
+      if (!ctx.hasUI) return;
       await manager.refreshUsageSnapshots();
       ctx.ui.notify(cardsFromDetails(manager.list(), "summary").map(card => listingLine(card).text).join("\n") || "No subagents tracked.", "info");
     },
