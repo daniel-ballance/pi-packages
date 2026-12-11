@@ -14,8 +14,7 @@ REALM_EFFORTS = tuple(
     (rule["match"], rule["min"], rule["max"]) for rule in MODEL_SELECTION["realm"]["efforts"]
 )
 PARENT_ONLY = ("gpt-6-astra", "-carbon")
-# The description contract in .pi/skills/pareto/references/descriptions.md;
-# .pi/skills/pareto/scripts/describe_models.py writes the same shape.
+# The description contract shared with .pi/skills/pareto/scripts/describe_models.py.
 DESCRIPTION = re.compile(
     r"^(?P<role>\S.*\.) \(AA [^()]+\) "
     r"(?:Next: (?P<next>\S+)\.|Highest \S[^;]* entry; if still blocked, return evidence to the parent\.)$"
@@ -45,6 +44,10 @@ def outside_realm(ids):
         if not inside or any(name in model for name in PARENT_ONLY):
             outside.append(configuration)
     return outside
+
+
+def invalid_scoped_models(ids):
+    return [model for model in ids if ":" in model or rule_for(model) is None]
 
 
 def read(name):
@@ -118,7 +121,18 @@ class ModelPolicyTest(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_scoped_models_are_realm_families(self):
-        self.assertEqual([model for model in read("settings.json")["enabledModels"] if rule_for(model) is None], [])
+        self.assertEqual(invalid_scoped_models(read("settings.json")["enabledModels"]), [])
+        self.assertEqual(
+            invalid_scoped_models([
+                "google-ai-ultra/gemini-4-carbon",
+                "google-ai-ultra/gemini-4-carbon:medium",
+                "claude/claude-haiku-5-5",
+            ]),
+            [
+                "google-ai-ultra/gemini-4-carbon:medium",
+                "claude/claude-haiku-5-5",
+            ],
+        )
 
     def test_parent_only_models_match_family_guards(self):
         unmatched = [

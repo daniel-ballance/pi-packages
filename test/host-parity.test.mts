@@ -196,7 +196,14 @@ test("extensions detect T3 only through shared/host.ts copies, never by reading 
   assert.deepEqual(violations, []);
 });
 
-test("every host-sensitive package listed in shared/copies.json tests both cli and t3 hosts", () => {
+test("every host-sensitive package listed in shared/copies.json uses src/host.ts and tests both cli and t3 hosts", () => {
+  for (const target of hostCopyPaths) {
+    assert.match(
+      target,
+      /^packages\/[^/]+\/extensions\/[^/]+\/src\/host\.ts$/,
+      `shared/copies.json host.ts target ${target} must use the canonical packages/<pkg>/extensions/<ext>/src/host.ts layout`,
+    );
+  }
   const packages = [...new Set([...hostCopyPaths].map(target => target.split("/")[1]).filter((name): name is string => Boolean(name)))].sort();
   assert.ok(packages.length > 0, "shared/copies.json must list host.ts consumers");
   for (const pkg of packages) {

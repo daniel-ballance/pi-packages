@@ -213,6 +213,12 @@ def test_roles_need_an_absolute_floor_and_ceiling() -> None:
     assert describe.drafted_role([signal(task, 0.5, -0.5)]) == (
         "Avoid multi-file code changes."
     )
+    assert describe.drafted_role([signal(task, 0.9, 0.5)]) == (
+        "Use for repository code changes."
+    )
+    assert describe.drafted_role(
+        [signal(task, 0.9, 0.5)], prior_strengths={"repository code changes"}
+    ) == ("Escalate repository code changes when cheaper entries stall.")
     assert describe.drafted_role([signal(trait, 0.9, 0)]) == "Strong factual recall."
     assert describe.drafted_role([signal(trait, 0.5, 0)]).startswith("No standout")
     assert describe.drafted_role([]).startswith("No AA evaluation detail")

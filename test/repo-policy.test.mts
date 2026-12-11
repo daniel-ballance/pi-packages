@@ -99,18 +99,22 @@ test("scripts/check.sh automatically disables npm offline mode for packaging tes
   assert.match(checkSh, /PACKAGE_MANAGER.*==.*pnpm[\s\S]*PI_PACKAGING_NPM_OFFLINE=false/);
 });
 
-test("AGENTS.md and README files contain no broken relative Markdown links", () => {
-  const docs = [
-    "AGENTS.md",
-    "README.md",
-    "global/README.md",
-    "scripts/lint-skill/README.md",
-    "scripts/pareto/README.md",
-    "packages/claude-subscription/test/live/README.md",
-    ...readdirSync(join(root, "packages"), { withFileTypes: true })
-      .filter(d => d.isDirectory())
-      .map(d => `packages/${d.name}/README.md`),
-  ].filter(file => existsSync(join(root, file)));
+function findMarkdownFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (["node_modules", ".git", ".venv", "__pycache__", "fixtures"].includes(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...findMarkdownFiles(full));
+    else if (entry.isFile() && entry.name.endsWith(".md")) found.push(relative(root, full).replaceAll("\\", "/"));
+  }
+  return found.sort();
+}
+
+test("all non-skill repository Markdown files contain no broken relative links", () => {
+  // Skill directories use skill-root link resolution and are checked by lint-skill --strict.
+  const skillDirs = findSkills(root).map(dir => relative(root, dir).replaceAll("\\", "/") + "/");
+  const docs = findMarkdownFiles(root).filter(file => !skillDirs.some(prefix => file.startsWith(prefix)));
+  assert.ok(docs.length > 0);
 
   const broken: string[] = [];
   for (const file of docs) {
