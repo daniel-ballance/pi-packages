@@ -17,10 +17,9 @@ says Agent SDK, `claude -p` and third-party app usage can draw from subscription
 limits. Anthropic decides how a request is classified; this package cannot
 guarantee its billing treatment.
 
-The [2026-11-14 live recheck](../../docs/claude-subscription-prompt-billing-2026-11-14.md)
-accepted the full stock Pi prompt on Haiku 5.5 and Opus 5.5 through a Max
-subscription, with extra usage disabled and `isUsingOverage: false` on every
-request. The earlier [October rejection](../../docs/claude-subscription-t3-400.md)
+A 2026-11-14 live recheck accepted the full stock Pi prompt on Haiku 5.5 and
+Opus 5.5 through a Max subscription, with extra usage disabled and
+`isUsingOverage: false` on every request; an earlier October HTTP 400 rejection
 did not reproduce.
 
 The provider sends the system prompt Pi builds unchanged. Pi owns its default
@@ -37,8 +36,8 @@ Pi's cost estimate, does not establish the account's final billing treatment.
 Install the package normally. Existing explicit T3 launch arguments remain
 compatible, but are not needed to choose a different system prompt. If you keep
 one, it must name the same extension file the installed package loads; a second
-copy registers duplicate tools. See the
-[T3 settings guide](../../docs/t3-settings.md).
+copy registers duplicate tools (run `node scripts/root-package.mjs --t3-launch-args`
+from the installed copy's root to print the exact flag).
 
 Pi prices each turn at the API's list prices from its own Claude catalog, as
 it does for other subscription providers, so the footer shows what the same

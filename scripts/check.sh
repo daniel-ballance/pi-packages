@@ -6,6 +6,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/package-manager.sh"
 
+# Under pnpm, the Git-install fixture uses npm whose cache pnpm does not fill.
+if [[ "$PACKAGE_MANAGER" == pnpm && -z "${PI_PACKAGING_NPM_OFFLINE+x}" ]]; then
+  export PI_PACKAGING_NPM_OFFLINE=false
+fi
+
 # Keep the root gate reproducible and independent of a caller's Pi session or
 # an optional installed Pi executable. Package tests use their local fixtures
 # and the Pi runtime installed in their own package node_modules.
@@ -62,8 +67,14 @@ python3 -B -m unittest discover -s global/tests
 printf '\n%s\n' '== lint-skill: test =='
 "$PACKAGE_MANAGER" --prefix scripts/lint-skill run test
 
-printf '\n%s\n' '== pareto: skill lint =='
-node scripts/lint-skill/lint-skill.mjs --strict .pi/skills/pareto
+shopt -s nullglob
+local_skills=(.pi/skills/*/SKILL.md)
+for skill_md in "${local_skills[@]}"; do
+  skill_dir="${skill_md%/SKILL.md}"
+  skill_name="$(basename "$skill_dir")"
+  printf '\n== %s: skill lint ==\n' "$skill_name"
+  node scripts/lint-skill/lint-skill.mjs --strict "$skill_dir"
+done
 
 printf '\n%s\n' '== pareto: check & test =='
 UV_BIN="${UV:-}"

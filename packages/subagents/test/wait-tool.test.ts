@@ -73,7 +73,7 @@ async function withWaitTool(run: (tools: {
     assert.equal(manager!.get(worker.id).status, "working");
     await run({
       manager: manager!,
-      confirmStop: (id, yes) => subagentsCommand(`confirm-stopped ${id}`, { ...ctx, ui: { ...ctx.ui, confirm: async () => yes } }),
+      confirmStop: (id, yes) => subagentsCommand(`confirm-stopped ${id}`, { ...ctx, hasUI: true, ui: { ...ctx.ui, confirm: async () => yes } }),
       wait: args => tools.get("subagent_wait").execute("c", args, undefined, undefined, ctx),
       read: args => tools.get("subagent_read").execute("c", args, undefined, undefined, ctx),
       worker: worker.id,

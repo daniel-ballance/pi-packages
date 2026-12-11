@@ -100,15 +100,17 @@ export default function selfReload(pi: ExtensionAPI) {
       try {
         // TUI already renders the tool reason and Pi's native reload banner.
         // Direct commands have no tool result, so retain their impact warning.
-        if (ctx.mode === "rpc") {
-          ctx.ui.notify("Reloading Pi resources" + (completion.reason ? ` — ${clean(completion.reason)}` : "") +
-            ". Conversation preserved; extension-owned processes may stop.", "info");
-        } else if (!request) {
-          ctx.ui.notify("Conversation preserved; extension-owned processes may stop.", "info");
+        if (ctx.hasUI) {
+          if (ctx.mode === "rpc") {
+            ctx.ui.notify("Reloading Pi resources" + (completion.reason ? ` — ${clean(completion.reason)}` : "") +
+              ". Conversation preserved; extension-owned processes may stop.", "info");
+          } else if (!request) {
+            ctx.ui.notify("Conversation preserved; extension-owned processes may stop.", "info");
+          }
+          ctx.ui.setStatus("self-reload", "Waiting for agent to finish…");
         }
-        ctx.ui.setStatus("self-reload", "Waiting for agent to finish…");
         await ctx.waitForIdle();
-        ctx.ui.setStatus("self-reload", ctx.mode === "rpc" ? "Reloading Pi resources…" : undefined);
+        if (ctx.hasUI) ctx.ui.setStatus("self-reload", ctx.mode === "rpc" ? "Reloading Pi resources…" : undefined);
         await ctx.reload();
       } catch (error) {
         pending = false;

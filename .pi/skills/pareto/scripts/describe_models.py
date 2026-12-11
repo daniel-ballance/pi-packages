@@ -405,12 +405,17 @@ def traits(items: list[Signal]) -> list[str]:
     return found
 
 
-def drafted_role(items: list[Signal]) -> str:
+def drafted_role(items: list[Signal], prior_strengths: set[str] | None = None) -> str:
     strong = [s.eval.strong for s in strengths(items)]
     weak = [s.eval.weak for s in weaknesses(items)]
     parts = []
     if strong:
-        parts.append("Use for " + " and ".join(strong) + ".")
+        if prior_strengths and strong[0] in prior_strengths:
+            parts.append(
+                "Escalate " + " and ".join(strong) + " when cheaper entries stall."
+            )
+        else:
+            parts.append("Use for " + " and ".join(strong) + ".")
     if weak:
         parts.append("Avoid " + " and ".join(weak) + ".")
     parts.extend(traits(items))
@@ -467,11 +472,13 @@ def describe(
     ]
     profile = signals(entries)
     for pool, ladder in ladders:
+        seen_strengths: set[str] = set()
         for index, row in enumerate(ladder):
             record = by_aa.get(row.aaId or "")
             old = previous.get(row.id)
             carried = carried_role(old if isinstance(old, str) else None)
-            suggestion = drafted_role(profile[row.id])
+            suggestion = drafted_role(profile[row.id], seen_strengths)
+            seen_strengths.update(s.eval.strong for s in strengths(profile[row.id]))
             role = carried or suggestion
             if index + 1 < len(ladder):
                 step = f"Next: {ladder[index + 1].id}."

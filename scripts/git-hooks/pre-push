@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Local replacement for GitHub CI: run the root check before any push.
-# Bypass with: git push --no-verify
 set -euo pipefail
 
 zero=0000000000000000000000000000000000000000
@@ -11,7 +10,7 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
   pushing=1
   if [[ "$local_sha" != "$head" ]]; then
     echo "pre-push: pushing ${local_sha:0:7}, but HEAD is ${head:0:7}; the check runs on the working tree," >&2
-    echo "pre-push: so check out what you push first (or git push --no-verify)." >&2
+    echo "pre-push: so check out what you push first." >&2
     exit 1
   fi
 done
@@ -19,7 +18,7 @@ done
 
 if ! git diff --quiet HEAD --; then
   echo "pre-push: tracked files have uncommitted changes, so the check would not test what you push." >&2
-  echo "pre-push: commit or stash them first (or git push --no-verify)." >&2
+  echo "pre-push: commit or stash them first." >&2
   exit 1
 fi
 

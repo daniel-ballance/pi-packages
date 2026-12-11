@@ -30,7 +30,7 @@ Each package also installs alone. Do not configure two copies of the repository,
 
 Run `pi list` to inspect configured packages.
 
-The owner's nonsecret preferences live in [`global/`](global/README.md). Those files are linked from the stable checkout into the live home, not from development worktrees. [Configure T3 on each machine](docs/t3-settings.md) covers the optional provider launch argument.
+The owner's nonsecret preferences live in [`global/`](global/README.md). Those files are linked from the stable checkout into the live home, not from development worktrees. T3 Code discovers `claude-subscription` through the root package; if you configure an explicit provider launch argument in T3, print the matching path with `node scripts/root-package.mjs --t3-launch-args` from the installed copy's root.
 
 ## Included packages
 
@@ -59,7 +59,7 @@ npm ci --ignore-scripts
 ./scripts/check.sh
 ```
 
-With pnpm, run `pnpm install --frozen-lockfile --ignore-scripts`, then `PI_PACKAGING_NPM_OFFLINE=false ./scripts/check.sh`. The Git-install fixture uses npm, whose cache a pnpm install does not fill. CI selects the latest Node.js 22 and 26 releases, the latest npm or pnpm, and the Pi SDK the lockfiles select. [`scripts/ci-install.sh locked`](scripts/ci-install.sh) implements that installation contract.
+With pnpm, run `pnpm install --frozen-lockfile --ignore-scripts`, then `./scripts/check.sh` (which disables npm offline mode automatically for the Git-install fixture when running under pnpm). CI selects the latest Node.js 22 and 26 releases, the latest npm or pnpm, and the Pi SDK the lockfiles select. [`scripts/ci-install.sh locked`](scripts/ci-install.sh) implements that installation contract.
 
 Dependencies follow the latest stable release. [`scripts/update-dependencies.mjs`](scripts/update-dependencies.mjs) sets every registry dependency to `^` its npm `latest` version and regenerates the npm, pnpm, and standalone locks; `--check` lists what is behind without writing. pnpm's release-age quarantine is off.
 
@@ -74,7 +74,7 @@ npm --prefix packages/subagents test
 
 Root `npm test` runs the collection packaging and dependency-security fixtures once. Packaging tests use Pi's real loader on terminal and T3 launches and inspect tarball contents. They install `git:github.com/daniel-ballance/pi-packages` from a local bare repository of the tracked files, with production dependencies. npm fixtures use the cache primed by the initial install. pnpm CI also tests a frozen production install and allows npm fixture downloads because the caches are separate.
 
-The explicit security step validates installed SDK dependencies and repairs reviewed vulnerable development copies. It does not change Pi versions, execute lifecycle scripts, patch the global runtime, or repair dependencies during checks. See [`docs/dependency-refresh-2026-10-18.md`](docs/dependency-refresh-2026-10-18.md) for refresh procedure and security floors.
+Dependency security tests validate installed SDK and lockfile floors without modifying files or executing lifecycle scripts.
 
 Code shared by runtime components lives in [`shared/`](shared/). Edit the source, run `node scripts/sync-shared.mjs`, and commit the copies named in `shared/copies.json`. The gate fails on drift. Never edit a copy directly.
 
@@ -88,4 +88,4 @@ git config core.hooksPath scripts/git-hooks
 
 Except for branch deletions, the hook requires the pushed commit to match `HEAD` and tracked files to match that commit. It runs `./scripts/check.sh` in the working tree. It does not check for untracked files. Fix a failed check rather than bypass the hook. The hook setting is shared by the clone's worktrees.
 
-Model-selection research and frontier analysis live in this repository's project-local [`.pi/skills/pareto`](.pi/skills/pareto/SKILL.md) skill and [`scripts/pareto`](scripts/pareto/README.md) engine. They belong to no shipped Pi package, are not a runtime dependency, and do not apply execution policy. The child policy is a whole-file allowlist, not an OS sandbox.
+Model-selection research and frontier analysis live in `.pi/skills/pareto/` and [`scripts/pareto`](scripts/pareto/README.md). They belong to no shipped Pi package, are not a runtime dependency, and do not apply execution policy. The child policy is a whole-file allowlist, not an OS sandbox.

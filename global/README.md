@@ -30,7 +30,7 @@ python3 -B -m unittest discover -s global/tests
 
 `--check` compares symlink identity and validates source JSON without writing. From a development worktree, invoke the stable checkout's `global/link.sh --check` to check live links. A worktree's copy expects worktree targets and correctly reports drift against stable-checkout links.
 
-The package move does not require relinking existing correct symlinks. After it lands in the stable checkout, those links read the new repository settings. Do not relink them to an unlanded worktree. Follow [Configure T3 on each machine](../docs/t3-settings.md) before restarting its provider.
+The package move does not require relinking existing correct symlinks. After it lands in the stable checkout, those links read the new repository settings. Do not relink them to an unlanded worktree. If T3 uses an explicit provider launch argument, point it at the same copy using `node scripts/root-package.mjs --t3-launch-args` before restarting its provider.
 
 ## Link or repair after landing
 
@@ -59,7 +59,7 @@ The Mac installs the root package from GitHub and keeps its own `~/.pi/agent/set
 2. Run `pi install git:github.com/daniel-ballance/pi-packages`. Pi clones the repository into `~/.pi/agent/git/github.com/daniel-ballance/pi-packages` and adds the source to `settings.json`.
 3. Remove any other package entries that load this repository, such as a local checkout path.
 4. Leave `~/.pi/agent/subagents.json` absent. The built-in policy offers Claude children when the parent loaded claude-subscription from one file.
-5. Set the T3 launch argument from [Configure T3 on each machine](../docs/t3-settings.md).
+5. If you configure an explicit T3 provider launch argument, print the path from the installed copy with `node scripts/root-package.mjs --t3-launch-args`.
 6. Authenticate providers through Pi and verify `pi list` and `/mcp` in a fresh session.
 
 Run `pi update git:github.com/daniel-ballance/pi-packages` (or `pi update --extensions`) to update the clone; bare `pi update` updates Pi itself.
