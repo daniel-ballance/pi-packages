@@ -101,33 +101,23 @@ class Inventory(BoundaryModel):
             raise ValueError("A complete runtime-verified inventory is required")
 
 
-def _capture_inventory(
-    *,
-    pi: str | None = None,
-    extensions: tuple[str, ...] = (),
-    excluded: tuple[str, ...] = (),
-    sdk_root: Path | None = None,
-    node: str = "node",
-    timeout: float = 30,
+def _sdk_inventory(
+    node: str, root: Path, excluded: tuple[str, ...], timeout: float
 ) -> Inventory:
-    if extensions and pi is None:
-        raise ValueError("Reviewed extensions require --pi")
-    if pi is not None and sdk_root is not None:
-        raise ValueError("Choose runtime or SDK mode, not both")
-    unique(list(excluded))
-    if any(not value.strip() for value in excluded + extensions):
-        raise ValueError("Blank exclusion or extension")
-    if pi is None:
-        root = sdk_root or Path.cwd()
-        output = run_child(
-            [node, str(ADAPTERS / "sdk.mjs"), str(root), json.dumps(excluded)],
-            timeout=timeout,
-            max_bytes=MAX_INVENTORY_BYTES,
-        )
-        inventory = Inventory.model_validate_json(output.stdout)
-        if inventory.runtimeVerified:
-            raise ValueError("SDK mode cannot verify an executable")
-        return inventory
+    output = run_child(
+        [node, str(ADAPTERS / "sdk.mjs"), str(root), json.dumps(excluded)],
+        timeout=timeout,
+        max_bytes=MAX_INVENTORY_BYTES,
+    )
+    inventory = Inventory.model_validate_json(output.stdout)
+    if inventory.runtimeVerified:
+        raise ValueError("SDK mode cannot verify an executable")
+    return inventory
+
+
+def _runtime_inventory(
+    pi: str, extensions: tuple[str, ...], excluded: tuple[str, ...], timeout: float
+) -> Inventory:
     output = run_child([pi, "--version"], timeout=timeout)
     match = re.search(
         rb"(?:^|\b)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\b|$)", output.stdout
@@ -170,6 +160,27 @@ def _capture_inventory(
         if inventory.piVersion != version or inventory.excluded != list(excluded):
             raise ValueError("Inventory request mismatch")
         return inventory
+
+
+def _capture_inventory(
+    *,
+    pi: str | None = None,
+    extensions: tuple[str, ...] = (),
+    excluded: tuple[str, ...] = (),
+    sdk_root: Path | None = None,
+    node: str = "node",
+    timeout: float = 30,
+) -> Inventory:
+    if extensions and pi is None:
+        raise ValueError("Reviewed extensions require --pi")
+    if pi is not None and sdk_root is not None:
+        raise ValueError("Choose runtime or SDK mode, not both")
+    unique(list(excluded))
+    if any(not value.strip() for value in excluded + extensions):
+        raise ValueError("Blank exclusion or extension")
+    if pi is None:
+        return _sdk_inventory(node, sdk_root or Path.cwd(), excluded, timeout)
+    return _runtime_inventory(pi, extensions, excluded, timeout)
 
 
 def capture_inventory(

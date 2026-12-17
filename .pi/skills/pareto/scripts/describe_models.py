@@ -26,21 +26,47 @@ import re
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from pareto.aa import JSON_OBJECT
 from pareto.analysis import Report, Row
-from pareto.boundaries import BoundaryModel, NonNegative, Timestamp
+from pareto.boundaries import BoundaryModel, Timestamp
+from pareto.evaluations import EVALS as EVALS
+from pareto.evaluations import FIELDS as FIELDS
+from pareto.evaluations import MODELS_KEY as MODELS_KEY
+from pareto.evaluations import (
+    OPERATIONAL,
+    EvalRecord,
+    extract,
+    payload,
+    records,
+)
+from pareto.evaluations import PUSH as PUSH
+from pareto.evaluations import Eval as Eval
+from pareto.evaluations import lookup as lookup
 from pareto.evidence import write_private
+from pareto.roles import EDGE as EDGE
+from pareto.roles import LIMIT as LIMIT
+from pareto.roles import SPREAD as SPREAD
+from pareto.roles import STRONG_FLOOR as STRONG_FLOOR
+from pareto.roles import TRAIT_EDGE as TRAIT_EDGE
+from pareto.roles import WEAK_CEILING as WEAK_CEILING
+from pareto.roles import (
+    Signal,
+    drafted_role,
+    signals,
+    strengths,
+)
+from pareto.roles import mean as mean
+from pareto.roles import percentile as percentile
+from pareto.roles import traits as traits
+from pareto.roles import weaknesses as weaknesses
 
 SITE = "https://artificialanalysis.ai/models/"
-PUSH = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
-MODELS_KEY = '"initialModels":'
 INSTALL_HINT = (
     "Install the browser once: uv run --project scripts/pareto --locked "
     "playwright install --only-shell chromium"
@@ -50,112 +76,6 @@ PAGE_TIMEOUT_MS = 90_000
 type OpenPage = Callable[[str], tuple[str, int, list[str]]]
 
 
-@dataclass(frozen=True)
-class Eval:
-    """One AA evaluation and the words a drafted role may use for it.
-
-    A `task` evaluation names work: its phrases follow "Use for" and "Avoid". A
-    `trait` evaluation describes behaviour: its phrases are whole sentences. A
-    `context` evaluation is open-source or outside the index; it is printed in
-    the profile but never drafted into a role.
-    """
-
-    key: str
-    path: tuple[str, ...]
-    name: str
-    kind: Literal["task", "trait", "context"]
-    strong: str = ""
-    weak: str = ""
-    lower_is_better: bool = False
-
-
-# The private evaluations of Intelligence Index v5.0.2 (60%), then its
-# open-source components (40%), then AA evaluations outside the index.
-EVALS = (
-    Eval(
-        "frontierCode",
-        ("frontierCode20",),
-        "FrontierCode-AA 2.0",
-        "task",
-        "repository code changes",
-        "multi-file code changes",
-    ),
-    Eval(
-        "briefcase",
-        ("briefcaseBreakdown", "overall", "elo"),
-        "AA-Briefcase v1.1",
-        "task",
-        "long knowledge-work projects with document deliverables",
-        "long research or writing deliverables",
-    ),
-    Eval(
-        "automation",
-        ("automationBenchPartialScore",),
-        "AutomationBench-AA",
-        "task",
-        "multi-step API and tool workflows",
-        "multi-step API and tool workflows",
-    ),
-    Eval(
-        "critpt",
-        ("critptAgenticHard",),
-        "CritPt v2 Hard",
-        "task",
-        "research-level maths and physics",
-        "research-level maths and physics",
-    ),
-    Eval(
-        "recall",
-        ("omniscienceAccuracy",),
-        "AA-Omniscience accuracy",
-        "trait",
-        "Strong factual recall.",
-        "Weak factual recall; give it sources.",
-    ),
-    Eval(
-        "hallucination",
-        ("omniscienceHallucinationRate",),
-        "AA-Omniscience hallucination rate",
-        "trait",
-        "Says when it does not know.",
-        "Guesses when unsure; verify its facts.",
-        lower_is_better=True,
-    ),
-    Eval("terminal", ("terminalBench41",), "Terminal-Bench 4.1", "context"),
-    Eval(
-        "scienceTerminal",
-        ("terminalBenchScience",),
-        "Terminal-Bench-Science 0.1",
-        "context",
-    ),
-    Eval("hle", ("hleDiamond",), "HLE-Diamond", "context"),
-    Eval("pdf", ("gdpPdfAllPass",), "GDP.pdf", "context"),
-    Eval("longContext", ("lcr",), "AA-LCR (outside index)", "context"),
-    Eval("instructions", ("ifbench",), "IFBench (outside index)", "context"),
-    Eval("vision", ("mmmuPro",), "MMMU-Pro (outside index)", "context"),
-)
-OPERATIONAL = {
-    "timePerTask": ("intelligenceIndexTimePerTask",),
-    "outputSpeed": ("headline", "outputSpeed"),
-    "contextWindow": ("contextWindowTokens",),
-}
-FIELDS = {e.key: e.path for e in EVALS} | OPERATIONAL
-
-# Percentiles rank each entry among all menu entries. A task is a strength or
-# weakness when the model's percentile on it, averaged over the model's menu
-# efforts, is at least SPREAD above or below its composite percentile, or when
-# this entry sits in the top or bottom EDGE of the menu. A relative strength
-# also needs this entry at or above STRONG_FLOOR, and a relative weakness at or
-# below WEAK_CEILING, so a low entry is never told "use for" and a good one is
-# never told "avoid". A trait is judged on this entry's percentile alone,
-# against TRAIT_EDGE.
-SPREAD = 0.25
-EDGE = 0.2
-STRONG_FLOOR = 0.4
-WEAK_CEILING = 0.6
-TRAIT_EDGE = 0.25
-LIMIT = 2
-
 POOL_NAMES = {
     "chatgpt": "ChatGPT",
     "claude": "Claude",
@@ -163,7 +83,6 @@ POOL_NAMES = {
     "google-ai-ultra": "Google AI Ultra",
 }
 TOP = "entry; if still blocked, return evidence to the parent."
-# Kept in step with global/tests/test_model_policy.py.
 DESCRIPTION = re.compile(
     r"^(?P<role>\S.*\.) \(AA [^()]+\) "
     r"(?:Next: \S+\.|Highest \S[^;]* entry; if still blocked, "
@@ -177,68 +96,12 @@ class Page(BoundaryModel):
     status: int
 
 
-class EvalRecord(BoundaryModel):
-    aaId: str = Field(min_length=1)
-    name: str
-    values: dict[str, NonNegative]
-
-
 class EvalSnapshot(BoundaryModel):
     schemaVersion: Literal[1]
     retrievedAt: Timestamp
     pages: list[Page]
     models: list[EvalRecord]
     missing: list[str]
-
-
-def payload(scripts: list[str]) -> str:
-    """Join the Next.js flight chunks embedded in a rendered page's scripts."""
-    chunks = [
-        TypeAdapter(str).validate_json(match.group(1))
-        for script in scripts
-        for match in PUSH.finditer(script)
-    ]
-    return "".join(chunks)
-
-
-def records(text: str) -> list[dict[str, JsonValue]]:
-    """Every model record listed under an `initialModels` key."""
-    found: list[dict[str, JsonValue]] = []
-    decoder = json.JSONDecoder()
-    start = text.find(MODELS_KEY)
-    while start != -1:
-        index = start + len(MODELS_KEY)
-        while index < len(text) and text[index].isspace():
-            index += 1
-        try:
-            value, index = decoder.raw_decode(text, index)
-        except json.JSONDecodeError:
-            value = None
-        if isinstance(value, list):
-            found.extend(item for item in value if isinstance(item, dict))
-        start = text.find(MODELS_KEY, index)
-    return found
-
-
-def lookup(record: dict[str, JsonValue], path: tuple[str, ...]) -> float | None:
-    value: JsonValue = record
-    for part in path:
-        if not isinstance(value, dict):
-            return None
-        value = value.get(part)
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return float(value) if value >= 0 else None
-
-
-def extract(record: dict[str, JsonValue]) -> EvalRecord:
-    values = {key: lookup(record, path) for key, path in FIELDS.items()}
-    name = record.get("name")
-    return EvalRecord(
-        aaId=str(record["id"]),
-        name=name if isinstance(name, str) else "",
-        values={key: value for key, value in values.items() if value is not None},
-    )
 
 
 def menu(report: Report, order: list[str]) -> list[tuple[str, list[Row]]]:
@@ -296,134 +159,17 @@ def browser() -> Generator[OpenPage]:  # pragma: no cover - needs network and Ch
         page = chromium.new_page()
 
         def open_page(url: str) -> tuple[str, int, list[str]]:
+            """Read flight chunks from script elements because self.__next_f
+            stops being an array after hydration.
+            """
             response = page.goto(url, wait_until="load", timeout=PAGE_TIMEOUT_MS)
             status = response.status if response is not None else 0
-            # self.__next_f stops being an array after hydration, so read the
-            # flight chunks from the script elements instead of from JS state.
             return page.url, status, page.locator("script").all_text_contents()
 
         try:
             yield open_page
         finally:
             chromium.close()
-
-
-def percentile(value: float, values: list[float], lower_is_better: bool) -> float:
-    """Share of the other entries this value beats, ties counting half."""
-    others = len(values) - 1
-    if others <= 0:
-        return 0.5
-    better = sum(
-        (other > value) if lower_is_better else (other < value) for other in values
-    )
-    ties = sum(other == value for other in values) - 1
-    return (better + ties / 2) / others
-
-
-@dataclass(frozen=True)
-class Signal:
-    eval: Eval
-    value: float
-    percentile: float
-    delta: float
-    model_delta: float
-
-
-def signals(
-    entries: list[tuple[Row, EvalRecord | None]],
-) -> dict[str, list[Signal]]:
-    """Each entry's percentile per evaluation, and its gap to the composite's."""
-    scores = [row.score for row, _ in entries if row.score is not None]
-    raw: dict[str, list[tuple[Eval, float, float, float]]] = {}
-    for row, record in entries:
-        raw[row.id] = []
-        if record is None or row.score is None:
-            continue
-        composite = percentile(row.score, scores, False)
-        for evaluation in EVALS:
-            value = record.values.get(evaluation.key)
-            if value is None:
-                continue
-            column = [
-                other.values[evaluation.key]
-                for _, other in entries
-                if other is not None and evaluation.key in other.values
-            ]
-            rank = percentile(value, column, evaluation.lower_is_better)
-            raw[row.id].append((evaluation, value, rank, rank - composite))
-    gaps: dict[tuple[str, str], list[float]] = {}
-    model = {row.id: row.model for row, _ in entries}
-    for id, items in raw.items():
-        for evaluation, _, _, delta in items:
-            gaps.setdefault((model[id], evaluation.key), []).append(delta)
-    return {
-        id: [
-            Signal(e, value, rank, delta, mean(gaps[(model[id], e.key)]))
-            for e, value, rank, delta in items
-        ]
-        for id, items in raw.items()
-    }
-
-
-def mean(values: list[float]) -> float:
-    return sum(values) / len(values)
-
-
-def strengths(items: list[Signal]) -> list[Signal]:
-    chosen = [
-        s
-        for s in items
-        if s.eval.kind == "task"
-        and s.percentile >= STRONG_FLOOR
-        and (s.model_delta >= SPREAD or s.percentile >= 1 - EDGE)
-    ]
-    return sorted(chosen, key=lambda s: (-s.model_delta, -s.percentile))[:LIMIT]
-
-
-def weaknesses(items: list[Signal]) -> list[Signal]:
-    chosen = [
-        s
-        for s in items
-        if s.eval.kind == "task"
-        and (
-            (s.model_delta <= -SPREAD and s.percentile <= WEAK_CEILING)
-            or s.percentile <= EDGE
-        )
-    ]
-    return sorted(chosen, key=lambda s: (s.percentile, s.model_delta))[:LIMIT]
-
-
-def traits(items: list[Signal]) -> list[str]:
-    found = []
-    for s in items:
-        if s.eval.kind != "trait":
-            continue
-        if s.percentile >= 1 - TRAIT_EDGE:
-            found.append(s.eval.strong)
-        elif s.percentile <= TRAIT_EDGE:
-            found.append(s.eval.weak)
-    return found
-
-
-def drafted_role(items: list[Signal], prior_strengths: set[str] | None = None) -> str:
-    strong = [s.eval.strong for s in strengths(items)]
-    weak = [s.eval.weak for s in weaknesses(items)]
-    parts = []
-    if strong:
-        if prior_strengths and strong[0] in prior_strengths:
-            parts.append(
-                "Escalate " + " and ".join(strong) + " when cheaper entries stall."
-            )
-        else:
-            parts.append("Use for " + " and ".join(strong) + ".")
-    if weak:
-        parts.append("Avoid " + " and ".join(weak) + ".")
-    parts.extend(traits(items))
-    if parts:
-        return " ".join(parts)
-    if items:
-        return "No standout private AA strength or weakness; choose by score and cost."
-    return "No AA evaluation detail; choose by score and cost."
 
 
 def number(value: float) -> str:
@@ -443,6 +189,7 @@ def facts(row: Row, record: EvalRecord | None) -> str:
 
 
 def carried_role(description: str | None) -> str | None:
+    """Recover a role using the contract in global/tests/test_model_policy.py."""
     match = DESCRIPTION.match(description or "")
     return match.group("role") if match else None
 
