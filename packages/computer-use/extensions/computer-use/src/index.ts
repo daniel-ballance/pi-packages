@@ -5,15 +5,12 @@ import { detectInstallation, type Installation } from './installation.js';
 import { ComputerUseOutputSchema, present } from './result.js';
 import { ComputerSession } from './session.js';
 
-/** No MCP configuration or companion extension is required. */
-export function registerComputerUse(
+function registerStatusCommand(
   pi: ExtensionAPI,
-  detect: () => Installation = detectInstallation,
-  session = new ComputerSession(detect),
+  detect: () => Installation,
+  session: ComputerSession,
+  toolsExposed: boolean,
 ): void {
-  const installation = detect();
-  let turnId = randomUUID();
-
   pi.registerCommand('computer-use', {
     description: 'Show Computer Use availability, or reset its JavaScript session with /computer-use reset',
     handler: async (args, ctx) => {
@@ -32,14 +29,13 @@ export function registerComputerUse(
       }
       const current = detect();
       notify(current.available
-        ? `Computer Use ${session.connected ? 'connected' : current.mode === 'ssh' ? 'configured (remote availability checked on first call)' : 'ready'}\n${current.mode === 'ssh' ? `SSH: ${current.destination}` : `Local companion: ${current.companionApp}`}\nRuntime: ${current.chatgptApp}${installation.available ? '' : '\nRun /reload to expose the tools.'}`
+        ? `Computer Use ${session.connected ? 'connected' : current.mode === 'ssh' ? 'configured (remote availability checked on first call)' : 'ready'}\n${current.mode === 'ssh' ? `SSH: ${current.destination}` : `Local companion: ${current.companionApp}`}\nRuntime: ${current.chatgptApp}${toolsExposed ? '' : '\nRun /reload to expose the tools.'}`
         : current.reason);
     },
   });
+}
 
-  // Disabled collection installs stay quiet and expose no unusable agent tools.
-  if (!installation.available) return;
-
+function registerTools(pi: ExtensionAPI, session: ComputerSession): void {
   pi.registerTool({
     name: 'computer_use',
     label: 'Computer Use',
@@ -68,6 +64,23 @@ export function registerComputerUse(
       return { content: [{ type: 'text', text: 'Computer Use session reset. JavaScript variables were discarded; app state is preserved.' }], details: {} };
     },
   });
+}
+
+/** No MCP configuration or companion extension is required. */
+export function registerComputerUse(
+  pi: ExtensionAPI,
+  detect: () => Installation = detectInstallation,
+  session = new ComputerSession(detect),
+): void {
+  const installation = detect();
+  let turnId = randomUUID();
+
+  registerStatusCommand(pi, detect, session, installation.available);
+
+  // Disabled collection installs stay quiet and expose no unusable agent tools.
+  if (!installation.available) return;
+
+  registerTools(pi, session);
 
   pi.on('session_start', async () => { await session.close(); });
   pi.on('session_tree', async () => { await session.close(); });
