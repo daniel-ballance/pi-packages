@@ -1,4 +1,4 @@
-declare const capBrand: unique symbol;
+const capBrand = Symbol("positive child limit");
 
 type Cap = number & { readonly [capBrand]: true };
 
@@ -9,9 +9,13 @@ export type ChildLimit =
 
 const INVALID_MAX_CHILDREN = "maxChildren must be a positive integer, 0 to disable spawning, or -1 for no limit";
 
+function isCap(max: number): max is Cap {
+  return Number.isSafeInteger(max) && max >= 1;
+}
+
 function capped(max: number): ChildLimit {
-  if (!Number.isSafeInteger(max) || max < 1) throw new Error(INVALID_MAX_CHILDREN);
-  return { kind: "capped", max: max as Cap };
+  if (!isCap(max)) throw new Error(INVALID_MAX_CHILDREN);
+  return { kind: "capped", max };
 }
 
 export const OMITTED_CHILD_LIMIT: ChildLimit = capped(4);

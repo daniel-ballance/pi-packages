@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { AgentRecord } from "./manager.js";
-import type { Packet } from "./rpc.js";
+import { NoticeQueue } from "./notice-queue.js";
+export type { Notice } from "./notice-queue.js";
 import { fitUpdateRead, reportPage, REPORT_KINDS, updateWindow, type ReadArgs } from "./read-page.js";
 import { ensurePrivateDirectory } from "./registry.js";
 import { fitWaitUpdates, type ChildNews, type ReportLimits } from "./wait.js";
@@ -12,41 +13,13 @@ export interface SavedReport { assignmentId?: string; updateCursor: number; full
 const SAVED_REPORTS = 100;
 const DISPLAY_CHARS = 12_000;
 const PAGE_CHARS = 4_000;
-export interface Notice { id: string; name: string; kind: string; text: string; cursor: number; key: string; requestId?: string; assignmentId?: string; fullLength?: number; readFull?: ReadArgs }
-export interface ReadReceipt { id: string; updates: Update[]; nextCursor: number; uiRequests: Packet[] }
+export interface ReadReceipt { id: string; updates: Update[]; nextCursor: number; uiRequests: AgentRecord["uiRequests"] }
 
 /** Report bodies, read cursors and the durable queue of notices for one parent session. */
-export class ReportInbox {
-  private notices = new Map<string, Notice>();
-  constructor(private options: {
-    directory: string;
-    lookup: (id: string) => AgentRecord | undefined;
-    mayAnnounce: (id: string, kind: string) => boolean;
-    persist: (...changed: AgentRecord[]) => void;
-    notify: (notice: Notice) => void;
-  }) {}
-  private get(id: string) {
-    const record = this.options.lookup(id);
-    if (!record) throw new Error(`Unknown subagent: ${id}`);
-    return record;
-  }
+export class ReportInbox extends NoticeQueue {
   restoreReports(record: AgentRecord) {
     for (const u of record.updates) if (u.readFull) u.readFull = reportPage(record.id, u.cursor);
     return this.trimReports(record);
-  }
-  restoreNotices(notices: Notice[]) {
-    // Never reconstruct old notices: they may already have been delivered.
-    for (const notice of notices) {
-      const record = this.options.lookup(notice.id);
-      if (record && notice.kind !== "input_requested" && !record.observedCursors?.includes(notice.cursor)) {
-        this.notices.set(notice.key, notice);
-      }
-    }
-  }
-  savedNotices() { return [...this.notices.values()]; }
-  dismissRoutine(record: AgentRecord) {
-    this.observe(record, this.savedNotices().filter(n => n.id === record.id).map(n => n.cursor));
-    this.options.persist(record);
   }
   private trimReports(record: AgentRecord) {
     const saved = record.savedReports;
@@ -84,47 +57,11 @@ export class ReportInbox {
     }
     if (!this.announce(record, noticeKind, text, update.cursor, requestId)) this.options.persist(record);
   }
-  announce(record: AgentRecord, kind: string, text: string, cursor = record.cursor, requestId?: string) {
-    if (!this.options.mayAnnounce(record.id, kind) || record.observedCursors?.includes(cursor)) return;
-    const key = `${record.id}:${cursor}:${kind}`;
-    if (this.notices.has(key)) return;
-    const saved = record.savedReports?.find(r => r.updateCursor === cursor);
-    const fullLength = saved?.fullLength ?? text.length;
-    const notice = { id: record.id, name: record.name, kind, text: text.slice(0, 4000), cursor, key, requestId,
-      ...(fullLength > 600 && (saved || record.updates.some(u => u.cursor === cursor)) ? {
-        assignmentId: saved?.assignmentId ?? record.assignment?.id, fullLength, readFull: reportPage(record.id, cursor),
-      } : {}) };
-    this.notices.set(key, notice);
-    this.options.persist(record);
-    this.options.notify(notice);
-    return notice;
-  }
-  pendingNotices(): Notice[] { return [...this.notices.values()]; }
-  private observe(record: AgentRecord, cursors: number[]) {
-    record.observedCursors = [...new Set([...(record.observedCursors ?? []), ...cursors])].sort((a, b) => a - b).slice(-200);
-    const seen = new Set(cursors);
-    for (const [key, notice] of this.notices) {
-      if (notice.id !== record.id || !seen.has(notice.cursor)) continue;
-      this.notices.delete(key);
-    }
-  }
-  markNoticesDelivered(keys: string[]) {
-    const changed = new Set<AgentRecord>();
-    for (const key of keys) {
-      const notice = this.notices.get(key);
-      if (notice) {
-        const record = this.get(notice.id);
-        this.observe(record, [notice.cursor]);
-        changed.add(record);
-      }
-    }
-    this.options.persist(...changed);
-  }
   acknowledgeRead(receipt: ReadReceipt, advanceCursor: boolean) {
     const record = this.get(receipt.id);
     const cursors = receipt.updates.map(update => update.cursor);
     const requests = new Set(receipt.uiRequests.map(request => request.id));
-    for (const notice of this.notices.values()) {
+    for (const notice of this.pendingNotices()) {
       if (notice.id === record.id && notice.requestId && requests.has(notice.requestId)) cursors.push(notice.cursor);
     }
     this.observe(record, cursors);
@@ -136,12 +73,6 @@ export class ReportInbox {
     if (record.resultReview?.status === "unreviewed" && record.resultReview.assignmentId === record.assignment?.id)
       record.resultReview = { ...record.resultReview, status: "reviewed", at: new Date().toISOString() };
   }
-  expireInputNotices(record: AgentRecord) {
-    const live = new Set(record.uiRequests.map(request => request.id));
-    for (const [key, notice] of this.notices) {
-      if (notice.id === record.id && notice.requestId && !live.has(notice.requestId)) this.notices.delete(key);
-    }
-  }
   wasReviewed(record: AgentRecord, result: Update) {
     return record.observedCursors?.includes(result.cursor) && (!result.truncated || this.savedFinal(record)?.reviewed);
   }
@@ -152,6 +83,7 @@ export class ReportInbox {
     const saved = this.savedFinal(this.get(id));
     return saved?.file ? readFileSync(saved.file, "utf16le") : saved?.text;
   }
+  /** Seek adjacent code units too, so a page boundary never splits a surrogate pair. */
   readReportPage(id: string, page: string) {
     const record = this.get(id);
     const match = /^(\d+):(\d+)$/.exec(page);
@@ -161,7 +93,6 @@ export class ReportInbox {
     const inline = saved?.text ?? (update && !update.truncated ? update.text : undefined);
     const fullLength = saved?.fullLength ?? inline?.length;
     if (fullLength === undefined || !Number.isSafeInteger(offset) || offset % PAGE_CHARS || offset >= fullLength) throw new Error("Unknown or expired report page");
-    // Seek including the adjacent code units so a boundary never splits a surrogate pair.
     const from = Math.max(0, offset - 1), to = Math.min(fullLength, offset + PAGE_CHARS + 1);
     let window: string;
     if (saved?.file) {
@@ -170,7 +101,11 @@ export class ReportInbox {
         if (readSync(fd, bytes, 0, bytes.length, from * 2) !== bytes.length) throw new Error("Incomplete saved report");
       } finally { closeSync(fd); }
       window = bytes.toString("utf16le");
-    } else window = inline!.slice(from, to);
+    } else if (inline !== undefined) {
+      window = inline.slice(from, to);
+    } else {
+      throw new Error("Unknown or expired report page");
+    }
     const boundary = (n: number) => /[\uD800-\uDBFF]/.test(window.charAt(n - 1)) && /[\uDC00-\uDFFF]/.test(window.charAt(n)) ? n + 1 : n;
     const start = boundary(offset - from), text = window.slice(start, boundary(offset - from + PAGE_CHARS));
     const data = { id, assignmentId: saved?.assignmentId ?? update?.assignmentId, text, offset: from + start, fullLength, truncated: text.length < fullLength,
