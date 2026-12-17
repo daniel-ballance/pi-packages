@@ -72,97 +72,115 @@ export class Response {
 
   /** Apply one stream event; true when it completes an API message. */
   apply(event: StreamEvent): boolean {
-    const { output, stream } = this;
-    if (event.type === "message_start") {
-      this.start();
-      this.open.clear();
-      this.args.clear();
-      this.toolCalls = [];
-      this.rawStopReason = undefined;
-      this.earlierInput = output.usage.input;
-      this.earlierCacheRead = output.usage.cacheRead;
-      this.earlierCacheWrite = output.usage.cacheWrite;
-      this.earlierCacheWrite1h = output.usage.cacheWrite1h ?? 0;
-      this.earlierOutput = output.usage.output;
-      this.earlierReasoning = output.usage.reasoning ?? 0;
-      this.latestInput = 0;
-      this.latestCacheRead = 0;
-      this.latestCacheWrite = 0;
-      this.latestCacheWrite1h = 0;
-      this.latestOutput = 0;
-      this.latestReasoning = 0;
-      output.responseId = event.message.id;
-      if (event.message.model !== this.model.id) output.responseModel = event.message.model;
-      this.usage(event.message.usage);
-    } else if (event.type === "content_block_start") {
-      const block = event.content_block;
-      const contentIndex = output.content.length;
-      if (block.type === "text") {
-        output.content.push({ type: "text", text: block.text });
-        stream.push({ type: "text_start", contentIndex, partial: output });
-      } else if (block.type === "thinking") {
-        output.content.push({ type: "thinking", thinking: block.thinking, thinkingSignature: block.signature });
-        stream.push({ type: "thinking_start", contentIndex, partial: output });
-      } else if (block.type === "redacted_thinking") {
-        output.content.push({ type: "thinking", thinking: "[Reasoning redacted]", thinkingSignature: block.data, redacted: true });
-        stream.push({ type: "thinking_start", contentIndex, partial: output });
-      } else if (block.type === "tool_use") {
-        const name = this.piName(block.name);
-        // Claude Code answers a call for a tool it does not have and the turn goes on; Pi sees none of it.
-        if (name === undefined) return false;
-        output.content.push({ type: "toolCall", id: block.id, name, arguments: {} });
-        this.args.set(contentIndex, new ToolCallArgumentsStream());
-        this.toolCalls.push(block.id);
-        stream.push({ type: "toolcall_start", contentIndex, partial: output });
-      } else return false;
-      this.open.set(event.index, contentIndex);
-    } else if (event.type === "content_block_delta") {
-      const contentIndex = this.open.get(event.index);
-      const block = contentIndex === undefined ? undefined : output.content[contentIndex];
-      if (contentIndex === undefined || !block) return false;
-      const { delta } = event;
-      if (delta.type === "text_delta" && block.type === "text") {
-        block.text += delta.text;
-        stream.push({ type: "text_delta", contentIndex, delta: delta.text, partial: output });
-      } else if (delta.type === "thinking_delta" && block.type === "thinking") {
-        block.thinking += delta.thinking;
-        stream.push({ type: "thinking_delta", contentIndex, delta: delta.thinking, partial: output });
-      } else if (delta.type === "signature_delta" && block.type === "thinking") {
-        block.thinkingSignature = (block.thinkingSignature ?? "") + delta.signature;
-      } else if (delta.type === "input_json_delta" && block.type === "toolCall") {
-        let argStream = this.args.get(contentIndex);
-        if (!argStream) {
-          argStream = new ToolCallArgumentsStream();
-          this.args.set(contentIndex, argStream);
-        }
-        block.arguments = argStream.append(delta.partial_json);
-        stream.push({ type: "toolcall_delta", contentIndex, delta: delta.partial_json, partial: output });
-      }
-    } else if (event.type === "content_block_stop") {
-      const contentIndex = this.open.get(event.index);
-      const block = contentIndex === undefined ? undefined : output.content[contentIndex];
-      if (contentIndex === undefined || !block) return false;
-      this.open.delete(event.index);
-      if (block.type === "text") {
-        stream.push({ type: "text_end", contentIndex, content: block.text, partial: output });
-      } else if (block.type === "thinking") {
-        stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: output });
-      } else {
-        const argStream = this.args.get(contentIndex);
-        this.args.delete(contentIndex);
-        if (argStream) Object.assign(block, argStream.finish());
-        stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial: output });
-      }
-    } else if (event.type === "message_delta") {
+    if (event.type === "message_start") this.onMessageStart(event);
+    else if (event.type === "content_block_start") this.onBlockStart(event);
+    else if (event.type === "content_block_delta") this.onBlockDelta(event);
+    else if (event.type === "content_block_stop") this.onBlockStop(event);
+    else if (event.type === "message_delta") {
       if (event.delta.stop_reason) {
         this.rawStopReason = event.delta.stop_reason;
-        output.rawStopReason = event.delta.stop_reason;
+        this.output.rawStopReason = event.delta.stop_reason;
       }
       this.usage(event.usage);
     } else if (event.type === "message_stop") {
       return true;
     }
     return false;
+  }
+
+  private onMessageStart(event: Extract<StreamEvent, { type: "message_start" }>): void {
+    const { output } = this;
+    this.start();
+    this.open.clear();
+    this.args.clear();
+    this.toolCalls = [];
+    this.rawStopReason = undefined;
+    this.earlierInput = output.usage.input;
+    this.earlierCacheRead = output.usage.cacheRead;
+    this.earlierCacheWrite = output.usage.cacheWrite;
+    this.earlierCacheWrite1h = output.usage.cacheWrite1h ?? 0;
+    this.earlierOutput = output.usage.output;
+    this.earlierReasoning = output.usage.reasoning ?? 0;
+    this.latestInput = 0;
+    this.latestCacheRead = 0;
+    this.latestCacheWrite = 0;
+    this.latestCacheWrite1h = 0;
+    this.latestOutput = 0;
+    this.latestReasoning = 0;
+    output.responseId = event.message.id;
+    if (event.message.model !== this.model.id) output.responseModel = event.message.model;
+    this.usage(event.message.usage);
+  }
+
+  /**
+   * Open one streamed content block in `output.content`.
+   * Claude Code answers a call for a tool it does not have and the turn goes on; Pi sees none of it.
+   */
+  private onBlockStart(event: Extract<StreamEvent, { type: "content_block_start" }>): void {
+    const { output, stream } = this;
+    const block = event.content_block;
+    const contentIndex = output.content.length;
+    if (block.type === "text") {
+      output.content.push({ type: "text", text: block.text });
+      stream.push({ type: "text_start", contentIndex, partial: output });
+    } else if (block.type === "thinking") {
+      output.content.push({ type: "thinking", thinking: block.thinking, thinkingSignature: block.signature });
+      stream.push({ type: "thinking_start", contentIndex, partial: output });
+    } else if (block.type === "redacted_thinking") {
+      output.content.push({ type: "thinking", thinking: "[Reasoning redacted]", thinkingSignature: block.data, redacted: true });
+      stream.push({ type: "thinking_start", contentIndex, partial: output });
+    } else if (block.type === "tool_use") {
+      const name = this.piName(block.name);
+      if (name === undefined) return;
+      output.content.push({ type: "toolCall", id: block.id, name, arguments: {} });
+      this.args.set(contentIndex, new ToolCallArgumentsStream());
+      this.toolCalls.push(block.id);
+      stream.push({ type: "toolcall_start", contentIndex, partial: output });
+    } else return;
+    this.open.set(event.index, contentIndex);
+  }
+
+  private onBlockDelta(event: Extract<StreamEvent, { type: "content_block_delta" }>): void {
+    const { output, stream } = this;
+    const contentIndex = this.open.get(event.index);
+    const block = contentIndex === undefined ? undefined : output.content[contentIndex];
+    if (contentIndex === undefined || !block) return;
+    const { delta } = event;
+    if (delta.type === "text_delta" && block.type === "text") {
+      block.text += delta.text;
+      stream.push({ type: "text_delta", contentIndex, delta: delta.text, partial: output });
+    } else if (delta.type === "thinking_delta" && block.type === "thinking") {
+      block.thinking += delta.thinking;
+      stream.push({ type: "thinking_delta", contentIndex, delta: delta.thinking, partial: output });
+    } else if (delta.type === "signature_delta" && block.type === "thinking") {
+      block.thinkingSignature = (block.thinkingSignature ?? "") + delta.signature;
+    } else if (delta.type === "input_json_delta" && block.type === "toolCall") {
+      let argStream = this.args.get(contentIndex);
+      if (!argStream) {
+        argStream = new ToolCallArgumentsStream();
+        this.args.set(contentIndex, argStream);
+      }
+      block.arguments = argStream.append(delta.partial_json);
+      stream.push({ type: "toolcall_delta", contentIndex, delta: delta.partial_json, partial: output });
+    }
+  }
+
+  private onBlockStop(event: Extract<StreamEvent, { type: "content_block_stop" }>): void {
+    const { output, stream } = this;
+    const contentIndex = this.open.get(event.index);
+    const block = contentIndex === undefined ? undefined : output.content[contentIndex];
+    if (contentIndex === undefined || !block) return;
+    this.open.delete(event.index);
+    if (block.type === "text") {
+      stream.push({ type: "text_end", contentIndex, content: block.text, partial: output });
+    } else if (block.type === "thinking") {
+      stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: output });
+    } else {
+      const argStream = this.args.get(contentIndex);
+      this.args.delete(contentIndex);
+      if (argStream) Object.assign(block, argStream.finish());
+      stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial: output });
+    }
   }
 
   private usage(reported: {

@@ -172,11 +172,12 @@ export interface Deferred<T> {
 }
 
 export function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
+  const slot: { resolve?: (value: T) => void } = {};
   const promise = new Promise<T>(settle => {
-    resolve = settle;
+    slot.resolve = settle;
   });
-  return { promise, resolve };
+  if (!slot.resolve) throw new Error("Promise executor did not run synchronously");
+  return { promise, resolve: slot.resolve };
 }
 
 /** User turns for a running query: pushed whenever Pi has input, read by the SDK as they arrive. */
@@ -236,19 +237,20 @@ export async function probe<T>(start: QueryFunction, options: ProbeOptions, use:
       stderr: () => {},
     },
   });
-  let stop!: () => void;
+  let detach: () => void = () => {};
   const stopped = new Promise<never>((_, reject) => {
-    stop = () => {
+    const stop = (): void => {
       query.close();
       reject(aborted());
     };
+    signal?.addEventListener("abort", stop, { once: true });
+    detach = () => signal?.removeEventListener("abort", stop);
   });
   stopped.catch(() => {});
-  signal?.addEventListener("abort", stop, { once: true });
   try {
     return await Promise.race([stopped, use(query)]);
   } finally {
-    signal?.removeEventListener("abort", stop);
+    detach();
     inbox.end();
     query.close();
   }
