@@ -94,13 +94,14 @@ The gate ends with [slop-guard](https://github.com/daniel-ballance/slop-guard), 
 
 The check is a ratchet. It compares the head with its merge base on `origin/main` and fails only on findings the change adds; findings already on main are grandfathered and may only shrink. It also reads the JUnit report each suite writes during the gate and fails if a test failed, a test was skipped, or a suite ran fewer tests than its floor in `scripts/slop-guard.sh`. Raise a floor when a suite grows.
 
-The policy is [`slop-guard.toml`](slop-guard.toml), read from the merge base and not from the change. A change to the policy, to a lockfile or tool configuration, or to the gate's own scripts fails the gate until an owner approves that diff:
+The policy is [`slop-guard.toml`](slop-guard.toml), read from the merge base and not from the change. A change to the policy, to a lockfile or tool configuration, or to the gate's own scripts fails the gate until an owner approves that diff at a terminal:
 
 ```sh
-SLOP_GUARD_ALLOW_CONFIG_CHANGES=1 ./scripts/check.sh
+./scripts/slop-guard.sh approve
+git add slop-guard.approval
 ```
 
-The same variable applies to a push through the hook. Read the list of approved paths the engines print; it is the whole of what the approval covers.
+Each engine lists the protected paths it sees changed and asks for a typed confirmation, then records the approval in `slop-guard.approval`. Commit that file with the change; the gate then passes locally, through the hook and in CI, and prints the approved paths. A later edit to a protected file stops the record matching, and the gate blocks again until it is re-approved. Approval is the owner's alone: an agent never runs `approve` and never creates or edits `slop-guard.approval`.
 
 ```sh
 ./scripts/slop-guard.sh ts explain no-comments   # what a rule means and how to fix it

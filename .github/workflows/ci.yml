@@ -56,8 +56,7 @@ jobs:
       - name: Run root check
         env:
           # On main the head is its own merge base, so compare with the previous tip.
-          # What reached main was merged by an owner, which is the approval for
-          # policy and protected-file changes; a pull request never carries it.
+          # Approval of policy and protected-file changes travels with the change
+          # as slop-guard.approval, so pull requests and pushes are judged alike.
           SLOP_GUARD_BASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || '' }}
-          SLOP_GUARD_ALLOW_CONFIG_CHANGES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
         run: ./scripts/check.sh

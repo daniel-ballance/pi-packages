@@ -1,7 +1,7 @@
 # slop-guard policy for both engines. scripts/slop-guard.sh runs them from one
 # pinned commit; under a base the policy is read from that base, so a change to
 # this file takes effect only when an owner approves it
-# (SLOP_GUARD_ALLOW_CONFIG_CHANGES=1 ./scripts/check.sh).
+# (./scripts/slop-guard.sh approve, run by the owner at a terminal).
 
 [python]
 required_version = ">=0.2.0"
