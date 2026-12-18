@@ -16,7 +16,7 @@
 set -euo pipefail
 
 SLOP_GUARD_REPOSITORY="https://github.com/daniel-ballance/slop-guard.git"
-SLOP_GUARD_COMMIT="7c7963d6b0a7476f79369c5b6d3826ffcd48ec43"
+SLOP_GUARD_COMMIT="e29383d39cb6be3670c76b5ca599651bfa150472"
 SLOP_GUARD_PYTHON="3.15"
 
 # Report name and the least number of executed tests it must contain. Lowering a
