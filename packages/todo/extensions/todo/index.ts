@@ -200,6 +200,7 @@ export default function todo(pi: ExtensionAPI) {
   const host = registerHostAware(pi, tool, { duplicatesT3: false });
 
   const rebuild = (_event: unknown, ctx: ExtensionContext) => {
+    list = emptyList;
     list = restoreList(ctx.sessionManager.getBranch());
     showList(ctx, true);
   };

@@ -140,7 +140,7 @@ function observeSchedule(tool: string, input: Json, result: Json | undefined, le
     const tasks = result?.tasks;
     if (!Array.isArray(tasks)) return [];
     return (ledger?.open("schedule", target) ?? []).flatMap(h => {
-      const task = tasks.map(record).find(t => t?.scheduledTaskId === h.id);
+      const task = record(tasks.find(t => record(t)?.scheduledTaskId === h.id));
       if (typeof task?.enabled !== "boolean") return [];
       const status = task.enabled ? "enabled" : "paused";
       return h.status === status ? [] : [{ kind: h.kind, id: h.id, open: true, status }];

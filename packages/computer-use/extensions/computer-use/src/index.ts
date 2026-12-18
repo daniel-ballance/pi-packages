@@ -9,7 +9,7 @@ function registerStatusCommand(
   pi: ExtensionAPI,
   detect: () => Installation,
   session: ComputerSession,
-  toolsExposed: boolean,
+  installation: Installation,
 ): void {
   pi.registerCommand('computer-use', {
     description: 'Show Computer Use availability, or reset its JavaScript session with /computer-use reset',
@@ -29,7 +29,7 @@ function registerStatusCommand(
       }
       const current = detect();
       notify(current.available
-        ? `Computer Use ${session.connected ? 'connected' : current.mode === 'ssh' ? 'configured (remote availability checked on first call)' : 'ready'}\n${current.mode === 'ssh' ? `SSH: ${current.destination}` : `Local companion: ${current.companionApp}`}\nRuntime: ${current.chatgptApp}${toolsExposed ? '' : '\nRun /reload to expose the tools.'}`
+        ? `Computer Use ${session.connected ? 'connected' : current.mode === 'ssh' ? 'configured (remote availability checked on first call)' : 'ready'}\n${current.mode === 'ssh' ? `SSH: ${current.destination}` : `Local companion: ${current.companionApp}`}\nRuntime: ${current.chatgptApp}${installation.available ? '' : '\nRun /reload to expose the tools.'}`
         : current.reason);
     },
   });
@@ -75,7 +75,7 @@ export function registerComputerUse(
   const installation = detect();
   let turnId = randomUUID();
 
-  registerStatusCommand(pi, detect, session, installation.available);
+  registerStatusCommand(pi, detect, session, installation);
 
   // Disabled collection installs stay quiet and expose no unusable agent tools.
   if (!installation.available) return;

@@ -37,7 +37,7 @@ interface SessionState {
   sessionLoadout: Loadout | undefined;
   managed: Set<string>;
   workspace: Workspace | undefined;
-  scope: ReceiptScope;
+  scope: ReceiptScope | undefined;
   allowLegacy: boolean;
   pending: DraftEntry[];
   openedThisRun: Set<string>;
@@ -47,7 +47,7 @@ interface SessionState {
 
 const discoverResources = () => ({ skillPaths: [join(resources, "skills")], promptPaths: [join(resources, "prompts")] });
 const activeLoadout = (state: SessionState): Loadout => state.sessionLoadout ?? state.config.loadout;
-const scopedHandle = (state: SessionState, handle: Handle): ScopedHandle => ({ ...handle, version: 1, scope: state.scope });
+const scopedHandle = (scope: ReceiptScope, handle: Handle): ScopedHandle => ({ ...handle, version: 1, scope });
 const draftEntry = (data: ScopedHandle): DraftEntry => ({ type: "custom", customType: ENTRY_TYPE, data });
 
 function createSessionState(mode: RuntimeMode): SessionState {
@@ -60,7 +60,7 @@ function createSessionState(mode: RuntimeMode): SessionState {
     sessionLoadout: undefined,
     managed: new Set(),
     workspace: undefined,
-    scope: { sessionId: "" },
+    scope: undefined,
     allowLegacy: true,
     pending: [],
     openedThisRun: new Set(),
@@ -185,26 +185,27 @@ async function handleBeforeAgentStart(
 
 function handleToolResult(pi: ExtensionAPI, state: SessionState, event: ToolResultEvent, ctx: ExtensionContext): undefined {
   const tool = t3ToolName(event.toolName);
-  if (tool === undefined || event.isError) return undefined;
+  const previous = state.scope;
+  if (tool === undefined || event.isError || previous === undefined) return undefined;
   const result = resultPayload(event.content, event.structuredContent);
-  const caller = observeScope(state.scope, tool, event.input, result);
-  if (caller !== state.scope) {
-    if ((state.scope.threadId && caller.threadId !== state.scope.threadId) || (state.scope.environmentId && caller.environmentId !== state.scope.environmentId)) {
+  const scope = observeScope(previous, tool, event.input, result);
+  if (scope !== previous) {
+    if ((previous.threadId && scope.threadId !== previous.threadId) || (previous.environmentId && scope.environmentId !== previous.environmentId)) {
       state.openedThisRun.clear();
     }
-    state.scope = caller;
-    rebuild(state.ledger, [...ctx.sessionManager.getBranch(), ...state.pending], state.scope, state.allowLegacy);
+    state.scope = scope;
+    rebuild(state.ledger, [...ctx.sessionManager.getBranch(), ...state.pending], scope, state.allowLegacy);
     applyLoadout(pi, state, ctx);
     refreshStatus(state, ctx);
   }
-  const target = observationTarget(state.scope, tool, event.input);
+  const target = observationTarget(scope, tool, event.input);
   if (target === false) return undefined;
   if (!target) trackRunTab(state.openedThisRun, tool, event.input, result);
   const updates = observe(tool, event.input, result, state.ledger, target);
   if (updates.length === 0) return undefined;
   for (const update of updates) {
     state.ledger.apply(update);
-    state.pending.push(draftEntry(scopedHandle(state, update)));
+    state.pending.push(draftEntry(scopedHandle(scope, update)));
   }
   applyLoadout(pi, state, ctx);
   refreshStatus(state, ctx);
@@ -250,9 +251,10 @@ function createCommandHost(pi: ExtensionAPI, state: SessionState): T3CommandHost
     },
     forgetHandles: (target, ctx) => {
       const closing = state.ledger.forget(target);
-      if (closing.length === 0) return 0;
+      const scope = state.scope;
+      if (closing.length === 0 || scope === undefined) return 0;
       for (const draft of flushPending(state)) pi.appendEntry(draft.customType, draft.data);
-      for (const close of closing) pi.appendEntry(ENTRY_TYPE, scopedHandle(state, close));
+      for (const close of closing) pi.appendEntry(ENTRY_TYPE, scopedHandle(scope, close));
       applyLoadout(pi, state, ctx);
       refreshStatus(state, ctx);
       return closing.length;

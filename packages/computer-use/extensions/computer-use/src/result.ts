@@ -54,27 +54,9 @@ function buildPreview(result: CallToolResult): { content: AgentToolResult<unknow
   return { content, truncated };
 }
 
-async function saveFullOutput(result: CallToolResult, tempBase: string): Promise<{
-  notice: string;
-  fullOutput?: string;
-  fullOutputError?: string;
-}> {
-  try {
-    const directory = await mkdtemp(join(tempBase, 'pi-computer-use-'));
-    const fullOutput = join(directory, 'result.json');
-    const { _meta: _private, ...publicResult } = result;
-    await writeFile(fullOutput, JSON.stringify(publicResult), { mode: 0o600 });
-    return {
-      fullOutput,
-      notice: `Full Computer Use result: ${fullOutput} (preview limited to 48 KiB and four images).`,
-    };
-  } catch (error) {
-    const fullOutputError = error instanceof Error ? error.message : String(error);
-    return {
-      fullOutputError,
-      notice: `Computer Use result truncated to preview (could not save full output: ${fullOutputError}).`,
-    };
-  }
+function serializePublicResult(result: CallToolResult): string {
+  const { _meta: _private, ...publicResult } = result;
+  return JSON.stringify(publicResult);
 }
 
 export async function present(result: CallToolResult, tempBase: string = tmpdir()): Promise<AgentToolResult<{
@@ -86,10 +68,16 @@ export async function present(result: CallToolResult, tempBase: string = tmpdir(
   let fullOutput: string | undefined;
   let fullOutputError: string | undefined;
   if (truncated) {
-    const saved = await saveFullOutput(result, tempBase);
-    fullOutput = saved.fullOutput;
-    fullOutputError = saved.fullOutputError;
-    content.unshift({ type: 'text', text: saved.notice });
+    try {
+      const directory = await mkdtemp(join(tempBase, 'pi-computer-use-'));
+      fullOutput = join(directory, 'result.json');
+      await writeFile(fullOutput, serializePublicResult(result), { mode: 0o600 });
+      content.unshift({ type: 'text', text: `Full Computer Use result: ${fullOutput} (preview limited to 48 KiB and four images).` });
+    } catch (error) {
+      fullOutput = undefined;
+      fullOutputError = error instanceof Error ? error.message : String(error);
+      content.unshift({ type: 'text', text: `Computer Use result truncated to preview (could not save full output: ${fullOutputError}).` });
+    }
   }
   if (!content.length) content.push({ type: 'text', text: '(No output)' });
   const previewText = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');

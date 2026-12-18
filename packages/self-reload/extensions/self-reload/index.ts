@@ -25,7 +25,7 @@ interface ReloadState {
   pending: boolean;
   queued?: { token: string; request: Request };
 }
-const SELF_RELOAD_PARAMETERS = Type.Object({
+const selfReloadParameters = () => Type.Object({
   continuation: Type.String({ minLength: 1, description: "What to verify or do after the reload." }),
   reason: Type.Optional(Type.String({ minLength: 1, description: "Short user-facing explanation of why a reload is needed." })),
   expectedTools: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { description: "Exact tool names to check are active afterward. This does not verify their behavior." })),
@@ -113,7 +113,7 @@ async function runSelfReloadCommand(state: ReloadState, args: string, ctx: Exten
   );
 }
 
-const renderSelfReloadCall: NonNullable<ToolDefinition<typeof SELF_RELOAD_PARAMETERS>["renderCall"]> = (args, theme, context) => {
+const renderSelfReloadCall: NonNullable<ToolDefinition<ReturnType<typeof selfReloadParameters>>["renderCall"]> = (args, theme, context) => {
   const preview = typeof args?.reason === "string" ? clean(args.reason)
     : typeof args?.continuation === "string" ? clean(args.continuation) : "";
   let text = theme.fg("toolTitle", theme.bold("self reload"));
@@ -199,7 +199,7 @@ export default function selfReload(pi: ExtensionAPI) {
       "Ends the current run, then resumes with a completion message. Call alone, after saving changes and running checks. " +
       "The immediate result means queued, not completed or verified. Inspect active subagents/workflows first and plan recovery: " +
       "reload runs shutdown hooks, stops subagent processes and stops workflow execution. TUI and RPC only.",
-    parameters: SELF_RELOAD_PARAMETERS,
+    parameters: selfReloadParameters(),
     async execute(_id, params, signal, _onUpdate, ctx) {
       return queueSelfReload(state, params, signal, ctx);
     },
