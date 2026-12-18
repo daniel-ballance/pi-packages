@@ -1,61 +1,35 @@
 import { randomUUID } from "node:crypto";
-import type { AccountInfo, EffortLevel, Options, SDKMessage, SDKRateLimitInfo, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { EffortLevel, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   createAssistantMessageEventStream,
   type Api,
+  type AssistantMessage,
   type AssistantMessageEventStream,
   type Model,
   type StreamOptions,
 } from "@earendil-works/pi-ai";
 import type { Thinking } from "./models.js";
 import { Response } from "./response.js";
-import { credentialScopeKey, formatStartupFailure, Inbox, requireSubscriptionAccount, SIGN_IN, type AgentQuery, type QueryFunction } from "./sdk.js";
-import { SERVER_NAME, ToolBridge } from "./tools.js";
-import { assistantKey, inputBlocks, seedBlocks, toolResult, type Entry, type Transcript, type UserBlock } from "./transcript.js";
+import { credentialScopeKey, Inbox, requireSubscriptionAccount, type AgentQuery } from "./sdk.js";
+import {
+  ABORTED,
+  applyReplacement,
+  buildSessionOptions,
+  nextMessage,
+  prepareTurnPayload,
+  SessionTurn,
+  type Persisted,
+  type SessionHost,
+  type TurnOutcome,
+} from "./session-turn.js";
+import { ToolBridge } from "./tools.js";
+import { assistantKey, type Entry, type Transcript, type UserBlock } from "./transcript.js";
 
-/** What a session needs from its surroundings; the provider supplies it, tests script it. */
-export interface SessionHost {
-  query: QueryFunction;
-  env: Record<string, string | undefined>;
-  cwd: string;
-  /** Caller-scoped Pi session identity, isolating pooled processes across sessions. */
-  sessionScope?: string;
-  onAccount?(account: AccountInfo): void;
-  onRateLimit?(info: SDKRateLimitInfo): void;
-  /** Claude Code's accounting for a turn that ended, whether it succeeded or not. */
-  onResult?(result: SDKResultMessage): void;
-  /** A response ended: the session is now waiting, paused on tools, or closed. */
-  onSettled?(): void;
-  /** Names of every tool Pi has registered, including ones not active now. */
-  knownTools?(): readonly string[];
-}
+export type { Persisted, SessionHost } from "./session-turn.js";
 
-/**
- * A session Claude Code keeps on disk, so that a later Pi process can continue it with its
- * real history instead of a replay as text. `absorbed` names a session being resumed: the
- * transcript entries it already holds.
- */
-export interface Persisted {
-  sessionId: string;
-  absorbed?: readonly string[];
-}
-
-/** How long an interrupted turn may take to wind down before the session is discarded. */
-const INTERRUPT_GRACE_MS = 5_000;
 /** Pi passes this when the user switched its idle timeout off. */
 const NO_TIMEOUT_MS = 2_147_483_647;
-
-const ABORTED = "Request was aborted";
-
-function isBlocks(value: unknown): value is UserBlock[] {
-  return Array.isArray(value) && value.every((block: unknown) =>
-    typeof block === "object" && block !== null && "type" in block && (block.type === "text" || block.type === "image"));
-}
-
-function isCallToolResult(value: unknown): value is CallToolResult {
-  return typeof value === "object" && value !== null && "content" in value && Array.isArray(value.content);
-}
 
 type State = "idle" | "streaming" | "awaiting-tools" | "closed";
 
@@ -108,44 +82,9 @@ export class AgentSession {
     this.thinkingKey = JSON.stringify(thinking.thinking);
     this.effort = thinking.effort;
     this.bridge = new ToolBridge(transcript.tools, host.knownTools?.());
-    const options: Options = {
-      model: model.id,
-      cwd: host.cwd,
-      env: host.env,
-      // The transcript's system prompt replaces Claude Code's; Pi's tools are the only tools.
-      systemPrompt: transcript.systemPrompt,
-      tools: [],
-      // Always attached, even empty: a tool Pi activates later is added to the running session.
-      mcpServers: { [SERVER_NAME]: this.bridge.config },
-      strictMcpConfig: true,
-      // Pi gates its own tools. Nothing else is offered, and anything else would be denied.
-      allowedTools: this.bridge.allowedTools,
-      toolAliases: this.bridge.aliases,
-      permissionMode: "default",
-      permissionPrompts: "none",
-      // No user or project Claude Code configuration: hooks, memory files and MCP servers stay out.
-      settingSources: [],
-      settings: {
-        // Pi compacts its own transcript; a second compaction here would hide history from it.
-        autoCompactEnabled: false,
-        idleCompaction: false,
-        // Claude Code's memory directory is not a settings source, so it is switched off by name.
-        autoMemoryEnabled: false,
-      },
-      // Nothing is written to disk unless the user asked for sessions that survive a restart.
-      persistSession: persisted !== undefined,
-      ...(persisted?.absorbed ? { resume: persisted.sessionId } : persisted ? { sessionId: persisted.sessionId } : {}),
-      // A given title spares the model call that would otherwise name the session.
-      title: "Pi",
-      // Deliver Pi's text as written, without slash-command or @file handling.
-      verbatimPrompts: true,
-      includePartialMessages: true,
-      thinking: thinking.thinking,
-      effort: thinking.effort,
-      stderr: data => {
-        this.stderr = (this.stderr + data).slice(-2_000);
-      },
-    };
+    const options = buildSessionOptions(host, model, transcript, thinking, this.bridge, persisted, data => {
+      this.stderr = (this.stderr + data).slice(-2_000);
+    });
     this.query = host.query({ prompt: this.inbox, options });
     this.messages = this.query[Symbol.asyncIterator]();
     this.ready = this.verify();
@@ -229,192 +168,137 @@ export class AgentSession {
     return stream;
   }
 
+  /**
+   * Run one streamed turn. Until input is delivered an abort only stops waiting; after
+   * delivery the running turn is interrupted with a grace window before closing.
+   */
   private async run(
     model: Model<Api>, transcript: Transcript, fresh: readonly Entry[], seed: boolean, thinking: Thinking,
     options: StreamOptions | undefined, stream: AssistantMessageEventStream,
   ): Promise<void> {
     const response = new Response(model, stream, wire => this.bridge.piName(wire));
-    const { output } = response;
     const signal = options?.signal;
     const before = this.state;
     this.state = "streaming";
-    let delivered = false;
-    /** A control request went out and has not been confirmed, so the session's settings are unknown. */
-    let unsettled = false;
-    let interrupted = false;
-    let settled = false;
-    let grace: NodeJS.Timeout | undefined;
-    let cancel: ((reason: Error) => void) | undefined;
-    const cancelled = new Promise<never>((_, reject) => {
-      cancel = reject;
-    });
-    cancelled.catch(() => {});
-    // Until input is delivered an abort only has to stop the waiting; after that the turn is interrupted.
-    const abort = (): void => {
-      if (!delivered) cancel?.(new Error(ABORTED));
-      else if (!interrupted) {
-        interrupted = true;
-        this.query.interrupt().catch(() => {});
-        grace = setTimeout(() => this.close(), INTERRUPT_GRACE_MS);
-      }
-    };
+    const turn = new SessionTurn(this.host, this.query, response, this.unconsumed, () => this.close());
+    const { cancelled } = turn;
     const idleLimit = options?.timeoutMs && options.timeoutMs > 0 && options.timeoutMs < NO_TIMEOUT_MS ? options.timeoutMs : undefined;
     try {
       if (signal?.aborted) throw new Error(ABORTED);
-      signal?.addEventListener("abort", abort, { once: true });
-      const results = new Map<string, CallToolResult>();
-      for (const entry of seed ? [] : fresh) {
-        if (entry.kind === "toolResult") results.set(entry.message.toolCallId, toolResult(entry.message));
-      }
-      let input = seed ? seedBlocks(fresh) : inputBlocks(fresh);
-      // There is no HTTP payload to show; this is what the session is about to be given.
-      // A replacement may change the user input, the one part still open at this point.
-      const replaced = await Promise.race([cancelled, Promise.resolve(options?.onPayload?.({
-        model: model.id,
-        session: seed ? "new" : "continued",
-        thinking: thinking.thinking,
-        effort: thinking.effort,
-        toolResults: Object.fromEntries(results),
-        input,
-      }, model))]);
-      if (typeof replaced === "object" && replaced !== null) {
-        if ("input" in replaced && isBlocks(replaced.input)) input = replaced.input;
-        if ("toolResults" in replaced && typeof replaced.toolResults === "object" && replaced.toolResults !== null) {
-          for (const [id, value] of Object.entries(replaced.toolResults as Record<string, unknown>)) {
-            if (results.has(id) && isCallToolResult(value)) results.set(id, value);
-          }
-        }
-      }
+      signal?.addEventListener("abort", turn.abort, { once: true });
+      const payload = prepareTurnPayload(model, fresh, seed, thinking, options);
+      const { input, results } = applyReplacement(payload, await Promise.race([cancelled, payload.replacement]));
       await Promise.race([cancelled, this.ready]);
-      // Bring the running session to what this request asks for, keeping its history.
       if (model.id !== this.modelId) {
-        unsettled = true;
+        turn.unsettled = true;
         await Promise.race([cancelled, this.query.setModel(model.id)]);
         this.modelId = model.id;
       }
       if (thinking.effort !== this.effort) {
-        unsettled = true;
+        turn.unsettled = true;
         await Promise.race([cancelled, this.query.applyFlagSettings({ effortLevel: thinking.effort ?? null })]);
         this.effort = thinking.effort;
       }
       if (transcript.toolsKey !== this.toolsKey) {
-        unsettled = true;
+        turn.unsettled = true;
         await Promise.race([cancelled, this.bridge.replace(transcript.tools)]);
         this.toolsKey = transcript.toolsKey;
         this.toolCount = transcript.tools.length;
       }
-      unsettled = false;
+      turn.unsettled = false;
       if (signal?.aborted) throw new Error(ABORTED);
-
-      delivered = true;
-      for (const entry of fresh) this.keys.push(entry.key);
-      // Input goes in before the tool results that unblock the turn, so Claude Code
-      // folds it into the same turn instead of running it as a second one.
-      if (input.length) {
-        const uuid = randomUUID();
-        this.unconsumed.add(uuid);
-        this.inbox.push({ type: "user", message: { role: "user", content: input }, parent_tool_use_id: null, uuid });
-      }
-      for (const id of this.owed) {
-        this.bridge.resolve(id, results.get(id) ?? { content: [{ type: "text", text: "No result provided" }], isError: true });
-      }
-      this.owed.clear();
-
-      let failure: string | undefined;
+      turn.delivered = true;
+      this.deliverTurn(fresh, input, results);
       for (;;) {
-        const next = await this.next(idleLimit);
+        const next = await nextMessage(this.messages, idleLimit);
         if (next.done) throw new Error(`Claude Code exited before the turn finished.${this.stderr ? ` ${this.stderr.trim()}` : ""}`);
         const message = next.value;
         await options?.onProviderStreamEvent?.(message, model);
-        if ("user_message_uuids" in message) for (const uuid of message.user_message_uuids ?? []) this.unconsumed.delete(uuid);
-        // Claude Code's record is a chain of these two kinds of message; the last one names where it ends.
-        if ((message.type === "assistant" || message.type === "user") && message.parent_tool_use_id === null && message.uuid) {
-          this.lastUuid = message.uuid;
-        }
-        if (message.type === "rate_limit_event") {
-          this.host.onRateLimit?.(message.rate_limit_info);
-        } else if (message.type === "stream_event") {
-          if (message.parent_tool_use_id !== null) continue;
-          if (response.apply(message.event) && response.rawStopReason === "tool_use" && response.calledTools.length && !interrupted) {
-            for (const id of response.calledTools) this.owed.add(id);
-            output.stopReason = "toolUse";
-            this.keys.push(assistantKey(output));
-            this.state = "awaiting-tools";
-            stream.push({ type: "done", reason: "toolUse", message: output });
-            return;
-          }
-        } else if (message.type === "assistant") {
-          // Claude Code reports a failed request as a synthetic message; its text is the error.
-          if (message.error && message.parent_tool_use_id === null) {
-            failure = message.message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n")
-              || `Claude request failed: ${message.error}`;
-            if (message.error === "authentication_failed") failure += ` ${SIGN_IN}`;
-          }
-        } else if (message.type === "result") {
-          this.host.onResult?.(message);
-          if (interrupted) {
-            settled = true;
-            throw new Error(ABORTED);
-          }
-          if (message.is_error || message.subtype !== "success") {
-            throw new Error(formatStartupFailure(message) || failure
-              || (message.subtype === "success" ? message.result : message.errors.join("; "))
-              || "Claude Code reported an error");
-          }
-          // A turn queued behind this one still has output to deliver.
-          if (this.unconsumed.size > 0 || (message.queued_turn_count ?? 0) > 0) continue;
-          if (response.rawStopReason === "model_context_window_exceeded") {
-            throw new Error("Context length exceeded: model_context_window_exceeded");
-          }
-          if (response.rawStopReason === "refusal") throw new Error("The model refused to complete the request");
-          response.start();
-          output.stopReason = response.rawStopReason === "max_tokens" ? "length" : "stop";
-          this.keys.push(assistantKey(output));
-          this.bridge.release("The turn ended before this tool ran.");
-          this.state = "idle";
-          stream.push({ type: "done", reason: output.stopReason, message: output });
-          return;
-        }
+        this.recordMessage(message);
+        const outcome = turn.apply(message);
+        if (outcome) return this.completeTurn(outcome, response, stream);
       }
     } catch (error) {
-      const aborted = interrupted || signal?.aborted === true;
-      output.stopReason = aborted ? "aborted" : "error";
-      output.errorMessage = error instanceof Error ? error.message : String(error);
-      if (aborted && !delivered && !seed && !unsettled && !this.closed) {
-        // Nothing reached Claude Code: the session is exactly where it was.
-        this.state = before;
-      } else if (settled && this.unconsumed.size === 0 && !this.closed) {
-        // An interrupted turn that wound down leaves a usable session behind.
-        this.owed.clear();
-        this.bridge.release("Interrupted before a result was available.");
-        this.state = "idle";
-      } else {
-        this.close();
-      }
-      stream.push({ type: "error", reason: output.stopReason, error: output });
+      this.failTurn(error, response.output, stream, before, seed, signal, turn);
     } finally {
-      clearTimeout(grace);
-      signal?.removeEventListener("abort", abort);
+      turn.cleanup(signal);
       this.lastUsed = Date.now();
       stream.end();
       this.host.onSettled?.();
     }
   }
 
-  /** The next SDK message, or an error once Claude Code has been silent for Pi's idle limit. */
-  private async next(idleLimit: number | undefined): Promise<IteratorResult<SDKMessage>> {
-    if (idleLimit === undefined) return this.messages.next();
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      return await Promise.race([
-        this.messages.next(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`Request timed out: Claude Code sent nothing for ${Math.round(idleLimit / 1000)}s`)), idleLimit);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
+  /** Claude Code persists a chain of top-level user and assistant messages. */
+  private recordMessage(message: SDKMessage): void {
+    if ("user_message_uuids" in message) {
+      for (const uuid of message.user_message_uuids ?? []) this.unconsumed.delete(uuid);
     }
+    if ((message.type === "assistant" || message.type === "user") && message.parent_tool_use_id === null && message.uuid) {
+      this.lastUuid = message.uuid;
+    }
+  }
+
+  /**
+   * Hand fresh input and tool results to Claude Code. Input goes in before the tool results
+   * that unblock the turn, so Claude Code folds it into the same turn instead of a second one.
+   */
+  private deliverTurn(fresh: readonly Entry[], input: UserBlock[], results: Map<string, CallToolResult>): void {
+    for (const entry of fresh) this.keys.push(entry.key);
+    if (input.length) {
+      const uuid = randomUUID();
+      this.unconsumed.add(uuid);
+      this.inbox.push({ type: "user", message: { role: "user", content: input }, parent_tool_use_id: null, uuid });
+    }
+    for (const id of this.owed) {
+      this.bridge.resolve(id, results.get(id) ?? { content: [{ type: "text", text: "No result provided" }], isError: true });
+    }
+    this.owed.clear();
+  }
+
+  private completeTurn(outcome: TurnOutcome, response: Response, stream: AssistantMessageEventStream): void {
+    if (outcome.kind === "toolUse") {
+      for (const id of outcome.toolIds) this.owed.add(id);
+      response.output.stopReason = "toolUse";
+      this.keys.push(assistantKey(response.output));
+      this.state = "awaiting-tools";
+      stream.push({ type: "done", reason: "toolUse", message: response.output });
+      return;
+    }
+    response.start();
+    response.output.stopReason = outcome.stopReason;
+    this.keys.push(assistantKey(response.output));
+    this.bridge.release("The turn ended before this tool ran.");
+    this.state = "idle";
+    stream.push({ type: "done", reason: outcome.stopReason, message: response.output });
+  }
+
+  /**
+   * Recover or close the session after a turn error. When aborted before anything reached
+   * Claude Code the session stays exactly where it was; an interrupted turn that wound down
+   * leaves a usable session behind.
+   */
+  private failTurn(
+    error: unknown,
+    output: AssistantMessage,
+    stream: AssistantMessageEventStream,
+    before: State,
+    seed: boolean,
+    signal: AbortSignal | undefined,
+    turn: SessionTurn,
+  ): void {
+    const aborted = turn.interrupted || signal?.aborted === true;
+    output.stopReason = aborted ? "aborted" : "error";
+    output.errorMessage = error instanceof Error ? error.message : String(error);
+    if (aborted && !turn.delivered && !seed && !turn.unsettled && !this.closed) {
+      this.state = before;
+    } else if (turn.settled && this.unconsumed.size === 0 && !this.closed) {
+      this.owed.clear();
+      this.bridge.release("Interrupted before a result was available.");
+      this.state = "idle";
+    } else {
+      this.close();
+    }
+    stream.push({ type: "error", reason: output.stopReason, error: output });
   }
 
   close(): void {

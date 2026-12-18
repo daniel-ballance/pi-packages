@@ -215,35 +215,51 @@ function text(content: unknown): string {
   return content.flatMap(block => object(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n");
 }
 
+const INTERRUPTED_TOOL_RESULT = /^(?:\[Tool call interrupted:|The tool call was interrupted before a result was received)/;
+
+/**
+ * Inspect one persisted session message and update `state`.
+ * A genuine new user turn can follow an earlier interruption; synthetic tool closures
+ * and the CLI's "No response requested." are not such a turn.
+ */
+function inspectSessionEntry(
+  entry: SessionMessage,
+  state: { owed: Set<string>; interrupted: boolean },
+): boolean {
+  if (!object(entry.message)) return false;
+  const content = entry.message.content;
+  if (typeof content !== "string" && !Array.isArray(content)) return false;
+  const blocks: unknown[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
+  if (entry.type === "user" && blocks.some(block => object(block) && (block.type === "text" || block.type === "image"))) {
+    state.interrupted = false;
+  }
+  for (const block of blocks) {
+    if (!object(block)) return false;
+    if (entry.type === "assistant" && block.type === "tool_use") {
+      if (typeof block.id !== "string") return false;
+      state.owed.add(block.id);
+    } else if (entry.type === "user" && block.type === "tool_result") {
+      if (typeof block.tool_use_id !== "string") return false;
+      state.owed.delete(block.tool_use_id);
+      if (INTERRUPTED_TOOL_RESULT.test(text(block.content).trim())) state.interrupted = true;
+    } else if (entry.type === "assistant" && block.type === "text" && typeof block.text === "string"
+      && block.text.trim() === "No response requested.") {
+      state.interrupted = true;
+    }
+  }
+  return true;
+}
+
 /** No SDK process or model call: inspect the current persisted chain. */
 export async function verifySession(record: SessionRecord, reader: SessionReader): Promise<boolean> {
   try {
     const messages = await reader(record.sessionId, { dir: record.cwd });
     if (!messages.length || messages.at(-1)?.uuid !== record.lastUuid) return false;
-    const owed = new Set<string>();
-    let interrupted = false;
+    const state = { owed: new Set<string>(), interrupted: false };
     for (const entry of messages) {
-      if (!object(entry.message)) return false;
-      const content = entry.message.content;
-      if (typeof content !== "string" && !Array.isArray(content)) return false;
-      const blocks: unknown[] = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
-      // A genuine new user turn can follow an earlier interruption; synthetic tool
-      // closures and the CLI's "No response requested." are not such a turn.
-      if (entry.type === "user" && blocks.some(block => object(block) && (block.type === "text" || block.type === "image"))) interrupted = false;
-      for (const block of blocks) {
-        if (!object(block)) return false;
-        if (entry.type === "assistant" && block.type === "tool_use") {
-          if (typeof block.id !== "string") return false;
-          owed.add(block.id);
-        } else if (entry.type === "user" && block.type === "tool_result") {
-          if (typeof block.tool_use_id !== "string") return false;
-          owed.delete(block.tool_use_id);
-          if (/^(?:\[Tool call interrupted:|The tool call was interrupted before a result was received)/.test(text(block.content).trim())) interrupted = true;
-        } else if (entry.type === "assistant" && block.type === "text" && typeof block.text === "string"
-          && block.text.trim() === "No response requested.") interrupted = true;
-      }
+      if (!inspectSessionEntry(entry, state)) return false;
     }
-    return owed.size === 0 && !interrupted;
+    return state.owed.size === 0 && !state.interrupted;
   } catch {
     return false;
   }
