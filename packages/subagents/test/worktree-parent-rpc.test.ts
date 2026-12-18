@@ -30,7 +30,7 @@ test("a real parent spawns a child in a new git worktree under .pi/worktrees", {
     event: event => events.push(event), stderr: text => { stderr += text; }, exit: () => {},
   });
   try {
-    const { sessionId } = await parent.request({ type: "get_state" });
+    const { sessionId } = await parent.state();
     await parent.request({ type: "prompt", message: "WORKTREE SMOKE" });
     for (let i = 0; i < 500 && !existsSync(proof); i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(existsSync(proof), `${stderr}\n${JSON.stringify(events.slice(-10))}`);

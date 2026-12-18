@@ -158,9 +158,7 @@ test("pi install git:github.com/daniel-ballance/pi-packages loads all seven pack
   }
 });
 
-test("pnpm production workspace loads the root package without development dependencies", {
-  skip: process.env.PACKAGE_MANAGER !== "pnpm" ? "covered by pnpm CI jobs" : false,
-}, async () => {
+test("pnpm production workspace loads the root package without development dependencies", async () => {
   const temp = tempRoot("pi-pnpm-production-");
   try {
     for (const name of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "packages"]) {

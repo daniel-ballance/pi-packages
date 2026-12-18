@@ -98,10 +98,10 @@ export class RpcChild {
     for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(error); }
     this.pending.clear();
   }
-  request(command: { type: "get_state" }, timeoutMs?: number): Promise<RpcSessionState>;
-  request(command: RpcCommand, timeoutMs?: number): Promise<unknown>;
-  request(command: Record<string, unknown>, timeoutMs?: number): Promise<any>;
-  request(command: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> {
+  async state(timeoutMs?: number) {
+    return await this.request({ type: "get_state" }, timeoutMs) as RpcSessionState;
+  }
+  request(command: RpcCommand, timeoutMs = 30000): Promise<unknown> {
     if (this.ended || this.stopping || this.killing) return Promise.reject(new Error("Child is stopped or stopping"));
     const id = `request-${++this.sequence}`;
     return new Promise((resolve, reject) => {
