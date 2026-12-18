@@ -122,7 +122,10 @@ def https_get(url: str, headers: dict[str, str]) -> Response:
 
 
 def socket_get(url: str, headers: dict[str, str]) -> Response:
-    """Worker operation only. Public callers must use the enforced deadline."""
+    """Worker operation only. Public callers must use the enforced deadline.
+
+    Error and redirect bodies may contain private diagnostics and are never read.
+    """
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -140,7 +143,6 @@ def socket_get(url: str, headers: dict[str, str]) -> Response:
         connection.request("GET", target, headers=headers)
         response = connection.getresponse()
         public_headers = {key.lower(): value for key, value in response.getheaders()}
-        # Error/redirect bodies may contain private diagnostics. Never read them.
         raw = b""
         if 200 <= response.status < 300:
             declared = public_headers.get("content-length")

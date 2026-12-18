@@ -20,3 +20,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 coverage.xml
+
+# Mutation testing (scripts/mutation.sh)
+.stryker-tmp/
+reports/
+mutants/

@@ -1,0 +1,82 @@
+# slop-guard policy for both engines. scripts/slop-guard.sh runs them from one
+# pinned commit; under a base the policy is read from that base, so a change to
+# this file takes effect only when an owner approves it
+# (SLOP_GUARD_ALLOW_CONFIG_CHANGES=1 ./scripts/check.sh).
+
+[python]
+required_version = ">=0.2.0"
+source_roots = ["scripts/pareto/src", ".pi/skills/pareto/scripts"]
+test_roots = ["scripts/pareto/tests", "global/tests"]
+domain_paths = ["scripts/pareto/src/pareto/boundaries.py"]
+allowed_tool_configs = ["slop-guard.toml", "waivers.toml", "scripts/pareto/pyproject.toml"]
+protected_paths = [
+  ".github",
+  "scripts/check.sh",
+  "scripts/ci-install.sh",
+  "scripts/git-hooks",
+  "scripts/mutation.sh",
+  "scripts/package-manager.sh",
+  "scripts/slop-guard.sh",
+  "stryker.config.mjs",
+  "test/support/junit-reporter.mjs",
+]
+
+[ts]
+required_version = ">=0.2.0"
+source_roots = [
+  "packages/ask-user",
+  "packages/claude-subscription",
+  "packages/computer-use",
+  "packages/self-reload",
+  "packages/subagents",
+  "packages/t3-agent",
+  "packages/todo",
+  "scripts",
+  "shared",
+]
+test_roots = [
+  "packages/ask-user/test",
+  "packages/claude-subscription/test",
+  "packages/computer-use/test",
+  "packages/self-reload/test",
+  "packages/subagents/test",
+  "packages/t3-agent/test",
+  "packages/todo/test",
+  "scripts/lint-skill/test",
+  "test",
+]
+react = false
+# Both lockfiles are kept on purpose: npm and pnpm installs are each tested.
+authoritative_lockfile = "pnpm-lock.yaml"
+extra_allowed_tool_configs = [".npmrc", "scripts/tsconfig.json", "shared/package.json"]
+# Repository tooling is plain .mjs run by Node without a build step.
+allowed_js_paths = ["scripts/"]
+domain_paths = ["packages/todo/extensions/todo/src/list.ts"]
+# Loaders that import an optional SDK or a command module on demand.
+bootstrap_paths = [
+  "packages/claude-subscription/extensions/claude-subscription/src/index.ts",
+  "packages/claude-subscription/extensions/claude-subscription/src/sdk.ts",
+  "scripts/lint-skill/lint-skill.mjs",
+  "scripts/pareto/src/pareto/adapters/sdk.mjs",
+]
+guardrails_test_exempt_paths = ["test/host-parity.test.mts", "test/repo-policy.test.mts"]
+extra_protected_paths = [
+  "scripts/ci-install.sh",
+  "scripts/git-hooks/",
+  "scripts/mutation.sh",
+  "scripts/package-manager.sh",
+  "scripts/root-package.mjs",
+  "scripts/slop-guard.sh",
+  "scripts/sync-shared.mjs",
+  "shared/copies.json",
+  "test/support/junit-reporter.mjs",
+]
+
+[[ts.generated_copies]]
+source = "shared/host.ts"
+targets = [
+  "packages/subagents/extensions/subagents/src/host.ts",
+  "packages/t3-agent/extensions/t3-agent/src/host.ts",
+  "packages/todo/extensions/todo/src/host.ts",
+]
+header = "// Generated from shared/host.ts by scripts/sync-shared.mjs. Do not edit."

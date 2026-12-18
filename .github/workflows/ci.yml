@@ -26,6 +26,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          # slop-guard compares the head with its merge base on main.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -35,8 +38,8 @@ jobs:
       - name: Set up npm
         run: npm install --global npm@latest --ignore-scripts
 
+      # Every job needs pnpm: scripts/slop-guard.sh builds the pinned TypeScript engine with it.
       - name: Set up pnpm
-        if: matrix.package-manager == 'pnpm'
         uses: pnpm/action-setup@v6
         with:
           version: latest
@@ -51,4 +54,10 @@ jobs:
         run: ./scripts/ci-install.sh locked
 
       - name: Run root check
+        env:
+          # On main the head is its own merge base, so compare with the previous tip.
+          # What reached main was merged by an owner, which is the approval for
+          # policy and protected-file changes; a pull request never carries it.
+          SLOP_GUARD_BASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || '' }}
+          SLOP_GUARD_ALLOW_CONFIG_CHANGES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
         run: ./scripts/check.sh

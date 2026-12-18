@@ -88,4 +88,26 @@ git config core.hooksPath scripts/git-hooks
 
 Except for branch deletions, the hook requires the pushed commit to match `HEAD` and tracked files to match that commit. It runs `./scripts/check.sh` in the working tree. It does not check for untracked files. Fix a failed check rather than bypass the hook. The hook setting is shared by the clone's worktrees.
 
+### Structural guardrails
+
+The gate ends with [slop-guard](https://github.com/daniel-ballance/slop-guard), run by [`scripts/slop-guard.sh`](scripts/slop-guard.sh). Its Python engine covers `scripts/pareto` and `global/tests`; its TypeScript engine covers the packages, `scripts/`, `shared/`, and the root tests. Both are built from one pinned commit into `~/.cache/slop-guard`, so the code under review cannot change the scanner that judges it. Building needs pnpm and uv, whichever package manager the checkout uses.
+
+The check is a ratchet. It compares the head with its merge base on `origin/main` and fails only on findings the change adds; findings already on main are grandfathered and may only shrink. It also reads the JUnit report each suite writes during the gate and fails if a test failed, a test was skipped, or a suite ran fewer tests than its floor in `scripts/slop-guard.sh`. Raise a floor when a suite grows.
+
+The policy is [`slop-guard.toml`](slop-guard.toml), read from the merge base and not from the change. A change to the policy, to a lockfile or tool configuration, or to the gate's own scripts fails the gate until an owner approves that diff:
+
+```sh
+SLOP_GUARD_ALLOW_CONFIG_CHANGES=1 ./scripts/check.sh
+```
+
+The same variable applies to a push through the hook. Read the list of approved paths the engines print; it is the whole of what the approval covers.
+
+```sh
+./scripts/slop-guard.sh ts explain no-comments   # what a rule means and how to fix it
+./scripts/slop-guard.sh py doctor .              # how the Python engine reads this checkout
+./scripts/mutation.sh                            # opt-in mutation gate, about three minutes
+```
+
+[`scripts/mutation.sh`](scripts/mutation.sh) mutates the two declared domain modules, `scripts/pareto/src/pareto/boundaries.py` with mutmut and `packages/todo/extensions/todo/src/list.ts` with Stryker, and fails when the tests kill a smaller share of mutants than the floors in `scripts/slop-guard.sh`.
+
 Model-selection research and frontier analysis live in `.pi/skills/pareto/` and [`scripts/pareto`](scripts/pareto/README.md). They belong to no shipped Pi package, are not a runtime dependency, and do not apply execution policy. The child policy is a whole-file allowlist, not an OS sandbox.

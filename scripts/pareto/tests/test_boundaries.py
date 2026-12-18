@@ -3,7 +3,7 @@
 import pytest
 from pydantic import Field, ValidationError
 
-from pareto.boundaries import BoundaryModel
+from pareto.boundaries import BoundaryModel, timestamp, unique
 
 
 class Request(BoundaryModel):
@@ -65,3 +65,27 @@ def test_rejects_field_reassignment(field: str, value: object) -> None:
 
     assert caught.value.errors()[0]["type"] == "frozen_instance"
     assert request.model_dump() == {"name": "example", "attempts": 2}
+
+
+def test_unique_returns_distinct_values_unchanged() -> None:
+    values = ["alpha", "beta"]
+
+    assert unique(values) is values
+
+
+def test_unique_names_the_duplicate_problem() -> None:
+    with pytest.raises(ValueError, match=r"^Duplicate values$"):
+        unique(["alpha", "alpha"])
+
+
+@pytest.mark.parametrize(
+    "value", ["2026-01-02T03:04:05Z", "2026-01-02T03:04:05+00:00", "2026-01-02"]
+)
+def test_timestamp_returns_iso_text_unchanged(value: str) -> None:
+    assert timestamp(value) == value
+
+
+@pytest.mark.parametrize("value", ["", "yesterday", "2026-13-01T00:00:00Z"])
+def test_timestamp_rejects_text_that_is_not_an_iso_instant(value: str) -> None:
+    with pytest.raises(ValueError, match="Invalid isoformat string|month must be"):
+        timestamp(value)
