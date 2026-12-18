@@ -10,10 +10,7 @@ export interface Spend {
 }
 
 /** Fast mode as Claude Code last reported it, with the reason when it is unavailable. */
-export interface FastModeStatus {
-  state: string;
-  reason?: string;
-}
+export type FastModeStatus = { state: string; reason?: string };
 
 const USAGE_FIELDS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "costUSD"] as const;
 

@@ -172,12 +172,17 @@ export interface Deferred<T> {
 }
 
 export function deferred<T>(): Deferred<T> {
-  const slot: { resolve?: (value: T) => void } = {};
-  const promise = new Promise<T>(settle => {
-    slot.resolve = settle;
-  });
-  if (!slot.resolve) throw new Error("Promise executor did not run synchronously");
-  return { promise, resolve: slot.resolve };
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>(settle => { resolve = settle; });
+  return { promise, resolve };
+}
+
+/** A cancellation that can happen before the caller starts racing its operation. */
+export function cancellation() {
+  let reject: (reason: Error) => void = () => {};
+  const promise = new Promise<never>((_, fail) => { reject = fail; });
+  promise.catch(() => {});
+  return { promise, reject };
 }
 
 /** User turns for a running query: pushed whenever Pi has input, read by the SDK as they arrive. */
@@ -237,20 +242,16 @@ export async function probe<T>(start: QueryFunction, options: ProbeOptions, use:
       stderr: () => {},
     },
   });
-  let detach: () => void = () => {};
-  const stopped = new Promise<never>((_, reject) => {
-    const stop = (): void => {
-      query.close();
-      reject(aborted());
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    detach = () => signal?.removeEventListener("abort", stop);
-  });
-  stopped.catch(() => {});
+  const stopped = cancellation();
+  const stop = (): void => {
+    query.close();
+    stopped.reject(aborted());
+  };
+  signal?.addEventListener("abort", stop, { once: true });
   try {
-    return await Promise.race([stopped, use(query)]);
+    return await Promise.race([stopped.promise, use(query)]);
   } finally {
-    detach();
+    signal?.removeEventListener("abort", stop);
     inbox.end();
     query.close();
   }

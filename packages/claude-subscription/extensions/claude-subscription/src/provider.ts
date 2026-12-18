@@ -73,7 +73,6 @@ export class ClaudeSubscription {
       auth: { apiKey: claudeCodeLogin },
       getModels: () => this.models,
       refreshModels: context => this.refreshModels(context),
-      // No option here is specific to this API; a typed stream runs at the model's default thinking.
       stream: (model, context, request) => this.stream(model, context, request, {}),
       streamSimple: (model, context, request) => this.stream(model, context, request, request ?? {}),
     };
@@ -151,41 +150,6 @@ export class ClaudeSubscription {
   }
 
   /**
-   * Look up and start a persisted Claude Code session matching a prefix of `transcript`.
-   * The resumed session enters the pool immediately so closing Pi closes it and aborts do not
-   * wait on startup; if Claude Code refuses a session it no longer has, it is dropped so the
-   * caller starts over from Pi's transcript.
-   */
-  private async tryResumeSession(
-    kept: ResumeOption,
-    host: SessionHost,
-    model: Model<Api>,
-    transcript: Transcript,
-    thinking: Thinking,
-    cwd: string,
-    request: StreamOptions | undefined,
-    epoch: number,
-  ): Promise<{ cancelled: AssistantMessageEventStream } | { session: AgentSession; fresh: readonly Entry[]; totals: unknown } | undefined> {
-    const found = await this.resumable(kept, transcript, thinking, cwd);
-    const afterLookup = this.cancelledStream(model, request, epoch);
-    if (afterLookup) return { cancelled: afterLookup };
-    if (!found) return undefined;
-    const resumed = new AgentSession(host, model, transcript, thinking, { sessionId: found.record.sessionId, absorbed: found.record.keys });
-    this.pool.add(resumed);
-    const started = await this.pool.untilStarted(resumed, request?.signal);
-    const afterStart = this.cancelledStream(model, request, epoch);
-    if (afterStart) {
-      this.pool.drop(resumed);
-      return { cancelled: afterStart };
-    }
-    if (!started) {
-      this.pool.drop(resumed);
-      return undefined;
-    }
-    return { session: resumed, fresh: found.fresh, totals: found.record.totals };
-  }
-
-  /**
    * Load the SDK, resume or start a session, and begin streaming. Nothing is started if the
    * request or Pi session ends during setup. One-off requests without tools are not kept on
    * disk, and `respond` starts before `sweep` so an answering session is never evicted.
@@ -206,14 +170,22 @@ export class ClaudeSubscription {
     const binding: SessionBinding = { session: undefined, counted: {} };
     const host = this.createSessionHost(query, env, cwd, request, resume, binding);
     const kept = resume && transcript.tools.length > 0 ? resume : undefined;
+    const found = kept && await this.resumable(kept, transcript, thinking, cwd);
+    const afterLookup = this.cancelledStream(model, request, epoch);
+    if (afterLookup) return afterLookup;
     let fresh: readonly Entry[] = transcript.entries;
-    if (kept) {
-      const resumed = await this.tryResumeSession(kept, host, model, transcript, thinking, cwd, request, epoch);
-      if (resumed && "cancelled" in resumed) return resumed.cancelled;
-      if (resumed) {
-        binding.session = resumed.session;
-        fresh = resumed.fresh;
-        binding.counted = usageTotals(resumed.totals);
+    if (found) {
+      const resumed = new AgentSession(host, model, transcript, thinking, { sessionId: found.record.sessionId, absorbed: found.record.keys });
+      this.pool.add(resumed);
+      const started = await this.pool.untilStarted(resumed, request?.signal);
+      const afterStart = this.cancelledStream(model, request, epoch);
+      if (afterStart || !started) {
+        this.pool.drop(resumed);
+        if (afterStart) return afterStart;
+      } else {
+        binding.session = resumed;
+        fresh = found.fresh;
+        binding.counted = usageTotals(found.record.totals);
       }
     }
     const seed = binding.session === undefined;
@@ -293,7 +265,7 @@ export class ClaudeSubscription {
   private refreshModels(context: RefreshModelsContext): Promise<void> {
     return refreshSubscriptionModels(context, {
       baseline: this.baseline,
-      sdkVersion: this.options.sdkVersion,
+      sdkVersion: () => this.options.sdkVersion,
       setModels: models => { this.models = models; },
       setAccount: account => { this.account = account; },
       handshake: (signal, use, scoped) => this.handshake(signal, use, scoped),

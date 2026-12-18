@@ -53,20 +53,22 @@ function restoreStoredModels(storedModels: readonly AnyModel[], baseline: readon
 async function discoverAccountModels(
   query: AgentQuery,
   baseline: readonly SubscriptionModel[],
-): Promise<{ account: AccountInfo; models: SubscriptionModel[] }> {
+  setAccount: (account: AccountInfo) => void,
+): Promise<SubscriptionModel[]> {
   const { account, models: reported } = await query.initializationResult();
+  setAccount(account);
   const discovered = discoveredModels(reported, baseline);
   for (const model of discovered) {
     await query.setModel(model.id);
     const window = (await query.getContextUsage({ detail: "summary" })).rawMaxTokens;
     if (window > 0) model.contextWindow = window;
   }
-  return { account, models: discovered };
+  return discovered;
 }
 
 export interface CatalogRefreshHost {
   baseline: readonly SubscriptionModel[];
-  sdkVersion: string | undefined;
+  sdkVersion(): string | undefined;
   setModels(models: readonly SubscriptionModel[]): void;
   setAccount(account: AccountInfo): void;
   handshake<T>(signal: AbortSignal | undefined, use: (query: AgentQuery) => Promise<T>, scoped?: Record<string, string>): Promise<T>;
@@ -83,17 +85,13 @@ export async function refreshSubscriptionModels(context: RefreshModelsContext, h
   }
   if (!context.allowNetwork || context.signal.aborted) return;
   const checkedAt = context.stored?.checkedAt;
-  const sameSdk = context.stored?.etag === host.sdkVersion;
+  const sameSdk = context.stored?.etag === host.sdkVersion();
   if (!context.force && sameSdk && checkedAt !== undefined && Date.now() - checkedAt < CATALOG_MAX_AGE_MS) return;
   const scoped = context.credential?.type === "api_key" ? context.credential.env : undefined;
-  const models = await host.handshake(context.signal, async query => {
-    const discovered = await discoverAccountModels(query, host.baseline);
-    host.setAccount(discovered.account);
-    return discovered.models;
-  }, scoped);
+  const models = await host.handshake(context.signal, query => discoverAccountModels(query, host.baseline, host.setAccount), scoped);
   if (!models.length || context.signal.aborted) return;
   await context.publish({
-    persist: { models, checkedAt: Date.now(), etag: host.sdkVersion },
+    persist: { models, checkedAt: Date.now(), etag: host.sdkVersion() },
     update: () => { host.setModels(models); },
   });
 }

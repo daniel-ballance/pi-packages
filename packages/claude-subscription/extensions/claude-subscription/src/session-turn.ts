@@ -10,7 +10,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai";
 import type { Thinking } from "./models.js";
 import type { Response } from "./response.js";
-import { formatStartupFailure, SIGN_IN, type QueryFunction } from "./sdk.js";
+import { cancellation, formatStartupFailure, SIGN_IN, type AgentQuery, type QueryFunction } from "./sdk.js";
 import { SERVER_NAME, type ToolBridge } from "./tools.js";
 import { inputBlocks, seedBlocks, toolResult, type Entry, type Transcript, type UserBlock } from "./transcript.js";
 
@@ -45,22 +45,10 @@ export type TurnOutcome =
   | { kind: "toolUse"; toolIds: readonly string[] }
   | { kind: "done"; stopReason: "length" | "stop" };
 
-export interface TurnStreamHooks {
-  messages: AsyncIterator<SDKMessage>;
-  model: Model<Api>;
-  response: Response;
-  options: StreamOptions | undefined;
-  idleLimit: number | undefined;
-  abortedMessage: string;
-  isInterrupted(): boolean;
-  hasUnconsumed(): boolean;
-  stderr(): string;
-  onConsumed(uuids: readonly string[]): void;
-  onLastUuid(uuid: string): void;
-  onRateLimit(info: SDKRateLimitInfo): void;
-  onResult(result: SDKResultMessage): void;
-  onInterruptedResult(): void;
-}
+export const ABORTED = "Request was aborted";
+
+/** How long an interrupted turn may take to wind down before the session is discarded. */
+const INTERRUPT_GRACE_MS = 5_000;
 
 function isBlocks(value: unknown): value is UserBlock[] {
   return Array.isArray(value) && value.every((block: unknown) =>
@@ -125,27 +113,31 @@ export function buildSessionOptions(
  * them. There is no HTTP payload to show; this is what the session is about to be given, and
  * a replacement may change the user input or pending tool results while still open.
  */
-export async function prepareTurnPayload(
+export function prepareTurnPayload(
   model: Model<Api>,
   fresh: readonly Entry[],
   seed: boolean,
   thinking: Thinking,
   options: StreamOptions | undefined,
-  cancelled: Promise<never>,
-): Promise<{ input: UserBlock[]; results: Map<string, CallToolResult> }> {
+) {
   const results = new Map<string, CallToolResult>();
   for (const entry of seed ? [] : fresh) {
     if (entry.kind === "toolResult") results.set(entry.message.toolCallId, toolResult(entry.message));
   }
-  let input = seed ? seedBlocks(fresh) : inputBlocks(fresh);
-  const replaced = await Promise.race([cancelled, Promise.resolve(options?.onPayload?.({
+  const input = seed ? seedBlocks(fresh) : inputBlocks(fresh);
+  const replacement = Promise.resolve(options?.onPayload?.({
     model: model.id,
     session: seed ? "new" : "continued",
     thinking: thinking.thinking,
     effort: thinking.effort,
     toolResults: Object.fromEntries(results),
     input,
-  }, model))]);
+  }, model));
+  return { input, results, replacement };
+}
+
+export function applyReplacement(payload: ReturnType<typeof prepareTurnPayload>, replaced: unknown) {
+  let { input, results } = payload;
   if (typeof replaced === "object" && replaced !== null) {
     if ("input" in replaced && isBlocks(replaced.input)) input = replaced.input;
     if ("toolResults" in replaced && typeof replaced.toolResults === "object" && replaced.toolResults !== null) {
@@ -158,7 +150,7 @@ export async function prepareTurnPayload(
 }
 
 /** The next SDK message, or an error once Claude Code has been silent for Pi's idle limit. */
-async function nextMessage(
+export async function nextMessage(
   messages: AsyncIterator<SDKMessage>,
   idleLimit: number | undefined,
 ): Promise<IteratorResult<SDKMessage>> {
@@ -188,65 +180,75 @@ function assistantFailureText(message: SDKAssistantMessage): string | undefined 
   return failure;
 }
 
-/**
- * Evaluate a final SDK result frame. Returns undefined when a queued turn behind this one
- * still has output to deliver, or the terminal turn outcome when the turn is complete.
- */
-function evaluateResult(
-  message: SDKResultMessage,
-  failure: string | undefined,
-  hooks: TurnStreamHooks,
-): TurnOutcome | undefined {
-  hooks.onResult(message);
-  if (hooks.isInterrupted()) {
-    hooks.onInterruptedResult();
-    throw new Error(hooks.abortedMessage);
-  }
-  if (message.is_error || message.subtype !== "success") {
-    const detail = formatStartupFailure(message) || failure
-      || (message.subtype === "success" ? message.result : message.errors.join("; "))
-      || "Claude Code reported an error";
-    throw new Error(detail);
-  }
-  if (hooks.hasUnconsumed() || (message.queued_turn_count ?? 0) > 0) return undefined;
-  if (hooks.response.rawStopReason === "model_context_window_exceeded") {
-    throw new Error("Context length exceeded: model_context_window_exceeded");
-  }
-  if (hooks.response.rawStopReason === "refusal") throw new Error("The model refused to complete the request");
-  return { kind: "done", stopReason: hooks.response.rawStopReason === "max_tokens" ? "length" : "stop" };
-}
+/** Cancellation and frame handling for a single turn. The session owns all waits and cleanup. */
+export class SessionTurn {
+  delivered = false;
+  /** A control request went out and has not been confirmed, so the session's settings are unknown. */
+  unsettled = false;
+  interrupted = false;
+  settled = false;
+  private failure: string | undefined;
+  private grace: NodeJS.Timeout | undefined;
+  private readonly stop = cancellation();
+  readonly cancelled = this.stop.promise;
 
-/**
- * Consume SDK frames for one active turn until Claude Code pauses on Pi's tools or finishes.
- * Claude Code's persisted record is a chain of top-level assistant and user messages;
- * `onLastUuid` records where that chain ends.
- */
-export async function consumeTurnStream(hooks: TurnStreamHooks): Promise<TurnOutcome> {
-  let failure: string | undefined;
-  for (;;) {
-    const next = await nextMessage(hooks.messages, hooks.idleLimit);
-    if (next.done) {
-      const stderr = hooks.stderr();
-      throw new Error(`Claude Code exited before the turn finished.${stderr ? ` ${stderr.trim()}` : ""}`);
+  constructor(
+    private readonly host: SessionHost,
+    private readonly query: AgentQuery,
+    private readonly response: Response,
+    private readonly unconsumed: Set<string>,
+    private readonly close: () => void,
+  ) {}
+
+  readonly abort = (): void => {
+    if (!this.delivered) this.stop.reject(new Error(ABORTED));
+    else if (!this.interrupted) {
+      this.interrupted = true;
+      this.query.interrupt().catch(() => {});
+      this.grace = setTimeout(this.close, INTERRUPT_GRACE_MS);
     }
-    const message = next.value;
-    await hooks.options?.onProviderStreamEvent?.(message, hooks.model);
-    if ("user_message_uuids" in message) hooks.onConsumed(message.user_message_uuids ?? []);
-    if ((message.type === "assistant" || message.type === "user") && message.parent_tool_use_id === null && message.uuid) {
-      hooks.onLastUuid(message.uuid);
-    }
+  };
+
+  cleanup(signal: AbortSignal | undefined): void {
+    clearTimeout(this.grace);
+    signal?.removeEventListener("abort", this.abort);
+  }
+
+  apply(message: SDKMessage): TurnOutcome | undefined {
+    const { response } = this;
     if (message.type === "rate_limit_event") {
-      hooks.onRateLimit(message.rate_limit_info);
+      this.host.onRateLimit?.(message.rate_limit_info);
     } else if (message.type === "stream_event" && message.parent_tool_use_id === null) {
-      if (hooks.response.apply(message.event) && hooks.response.rawStopReason === "tool_use"
-        && hooks.response.calledTools.length && !hooks.isInterrupted()) {
-        return { kind: "toolUse", toolIds: hooks.response.calledTools };
+      if (response.apply(message.event) && response.rawStopReason === "tool_use" && response.calledTools.length && !this.interrupted) {
+        return { kind: "toolUse", toolIds: response.calledTools };
       }
     } else if (message.type === "assistant") {
-      failure = assistantFailureText(message) ?? failure;
+      this.failure = assistantFailureText(message) ?? this.failure;
     } else if (message.type === "result") {
-      const outcome = evaluateResult(message, failure, hooks);
-      if (outcome) return outcome;
+      return this.evaluateResult(message);
     }
+    return undefined;
+  }
+
+  /** A queued turn behind this one still has output to deliver. */
+  private evaluateResult(message: SDKResultMessage): TurnOutcome | undefined {
+    this.host.onResult?.(message);
+    if (this.interrupted) {
+      this.settled = true;
+      throw new Error(ABORTED);
+    }
+    if (message.is_error || message.subtype !== "success") {
+      const detail = formatStartupFailure(message) || this.failure
+        || (message.subtype === "success" ? message.result : message.errors.join("; "))
+        || "Claude Code reported an error";
+      throw new Error(detail);
+    }
+    if (this.unconsumed.size > 0 || (message.queued_turn_count ?? 0) > 0) return undefined;
+    const { rawStopReason } = this.response;
+    if (rawStopReason === "model_context_window_exceeded") {
+      throw new Error("Context length exceeded: model_context_window_exceeded");
+    }
+    if (rawStopReason === "refusal") throw new Error("The model refused to complete the request");
+    return { kind: "done", stopReason: rawStopReason === "max_tokens" ? "length" : "stop" };
   }
 }

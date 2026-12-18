@@ -3,7 +3,7 @@ import type { Options, SDKAssistantMessage, SDKMessage, SDKRateLimitEvent, SDKUs
 import { type Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { truncateToVisualLines, type AgentToolResult, type ExtensionAPI, type ExtensionToolContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { formatStartupFailure, Inbox, requireSubscriptionAccount, type AgentQuery, type QueryFunction } from "./sdk.js";
+import { cancellation, formatStartupFailure, Inbox, requireSubscriptionAccount, type AgentQuery, type QueryFunction } from "./sdk.js";
 
 export interface WebToolsHost {
   loadQuery(): Promise<QueryFunction>;
@@ -37,12 +37,11 @@ function record(value: unknown): Fields | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Fields : undefined;
 }
 
+/** Only the binary's default WebSearch mode may be added to the requested arguments. */
 function matches(tool: Builtin, expected: Fields, actual: unknown): boolean {
   const input = record(actual);
   if (!input) return false;
   const copy = { ...input };
-  // The binary requires this default, although the shipped WebSearchInput omits it.
-  // Do not ignore arbitrary extra fields or a mode that could change the search.
   if (tool === "WebSearch" && copy.mode === "standard") delete copy.mode;
   return isDeepStrictEqual(expected, copy);
 }
@@ -219,13 +218,9 @@ async function run(
   let query: AgentQuery | undefined;
   const inbox = new Inbox();
   const controller = new AbortController();
-  let stopReason: Error | undefined;
-  const stopped = new Promise<never>((_resolve, reject) => {
-    controller.signal.addEventListener("abort", () => reject(stopReason ?? new Error("The web request was aborted.")), { once: true });
-  });
-  stopped.catch(() => {});
+  const { promise: stopped, reject: rejectStop } = cancellation();
   const stop = (reason: string): void => {
-    stopReason ??= new Error(reason);
+    rejectStop(new Error(reason));
     controller.abort();
   };
   const abort = (): void => stop("The web request was aborted.");
@@ -265,7 +260,7 @@ async function run(
   }
 }
 
-// Use Pi's own Text-based wrapping through its public export, without another runtime dependency.
+/** Wrap text with Pi's public renderer. */
 function component(text: string, lines = Infinity) {
   return { render: (width: number) => truncateToVisualLines(text, lines, width, 0, "start").visualLines, invalidate() {} };
 }

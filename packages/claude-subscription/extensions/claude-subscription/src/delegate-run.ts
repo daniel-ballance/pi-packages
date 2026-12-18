@@ -20,7 +20,7 @@ import {
 } from "./delegate-approvals.js";
 import type { ClaudeCodeDetails, Counts, Params, Result } from "./delegate-card.js";
 import { resolveRunTarget, startOptions, type ClaudeCodeHost } from "./delegate-options.js";
-import { formatStartupFailure, Inbox, requireSubscriptionAccount, SIGN_IN, type AgentQuery } from "./sdk.js";
+import { cancellation, formatStartupFailure, Inbox, requireSubscriptionAccount, SIGN_IN, type AgentQuery } from "./sdk.js";
 
 const INTERRUPT_GRACE_MS = 5_000;
 /** The card and the session entry keep this many tool lines; the count stays exact. */
@@ -148,7 +148,8 @@ class DelegatedRun {
 
   private update(): void {
     this.details.usage = this.tokens.total;
-    this.onUpdate?.({ content: [{ type: "text", text: this.details.text || "Claude Code is working…" }], details: snapshot(this.details) });
+    const { onUpdate } = this;
+    onUpdate?.({ content: [{ type: "text", text: this.details.text || "Claude Code is working…" }], details: snapshot(this.details) });
   }
 
   notRun(id: string, tool: string, target: string, reason: string): void {
@@ -268,22 +269,18 @@ class DelegatedRun {
  */
 function createAbortGrace(
   signal: AbortSignal | undefined,
-  graceMs: number,
+  graceMs: () => number,
   getQuery: () => AgentQuery | undefined,
   onAborted: () => void,
 ): { gaveUp: Promise<never>; cleanup(): void } {
   let grace: NodeJS.Timeout | undefined;
-  const controller = new AbortController();
-  const gaveUp = new Promise<never>((_resolve, reject) => {
-    controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-  });
-  gaveUp.catch(() => {});
+  const { promise: gaveUp, reject: giveUp } = cancellation();
   const onAbort = (): void => {
     onAborted();
     const query = getQuery();
     if (!query) return;
     query.interrupt().catch(() => {});
-    grace ??= setTimeout(() => controller.abort(), graceMs);
+    grace ??= setTimeout(() => giveUp(new Error("aborted")), graceMs());
   };
   signal?.addEventListener("abort", onAbort, { once: true });
   return {
@@ -307,7 +304,7 @@ export async function runDelegation(
   const { access, cwd, projectSettings } = resolveRunTarget(params, caller);
   const run = new DelegatedRun(host, onUpdate, access, cwd, projectSettings, signal?.aborted === true);
   let query: AgentQuery | undefined;
-  const abort = createAbortGrace(signal, host.interruptGraceMs ?? INTERRUPT_GRACE_MS, () => query, () => { run.aborted = true; });
+  const abort = createAbortGrace(signal, () => host.interruptGraceMs ?? INTERRUPT_GRACE_MS, () => query, () => { run.aborted = true; });
   const canUseTool = createCanUseTool(approvals, access, cwd, caller, signal, (id, tool, target, reason) => run.notRun(id, tool, target, reason));
   const inbox = new Inbox();
   try {

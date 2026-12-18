@@ -13,9 +13,12 @@ import type { Thinking } from "./models.js";
 import { Response } from "./response.js";
 import { credentialScopeKey, Inbox, requireSubscriptionAccount, type AgentQuery } from "./sdk.js";
 import {
+  ABORTED,
+  applyReplacement,
   buildSessionOptions,
-  consumeTurnStream,
+  nextMessage,
   prepareTurnPayload,
+  SessionTurn,
   type Persisted,
   type SessionHost,
   type TurnOutcome,
@@ -25,22 +28,10 @@ import { assistantKey, type Entry, type Transcript, type UserBlock } from "./tra
 
 export type { Persisted, SessionHost } from "./session-turn.js";
 
-/** How long an interrupted turn may take to wind down before the session is discarded. */
-const INTERRUPT_GRACE_MS = 5_000;
 /** Pi passes this when the user switched its idle timeout off. */
 const NO_TIMEOUT_MS = 2_147_483_647;
 
-const ABORTED = "Request was aborted";
-
 type State = "idle" | "streaming" | "awaiting-tools" | "closed";
-
-interface TurnState {
-  delivered: boolean;
-  /** A control request went out and has not been confirmed, so the session's settings are unknown. */
-  unsettled: boolean;
-  interrupted: boolean;
-  settled: boolean;
-}
 
 /**
  * One Claude Code session held open for one Pi conversation.
@@ -189,71 +180,62 @@ export class AgentSession {
     const signal = options?.signal;
     const before = this.state;
     this.state = "streaming";
-    const turn: TurnState = { delivered: false, unsettled: false, interrupted: false, settled: false };
-    let grace: NodeJS.Timeout | undefined;
-    let cancel: ((reason: Error) => void) | undefined;
-    const cancelled = new Promise<never>((_, reject) => { cancel = reject; });
-    cancelled.catch(() => {});
-    const abort = (): void => {
-      if (!turn.delivered) cancel?.(new Error(ABORTED));
-      else if (!turn.interrupted) {
-        turn.interrupted = true;
-        this.query.interrupt().catch(() => {});
-        grace = setTimeout(() => this.close(), INTERRUPT_GRACE_MS);
-      }
-    };
+    const turn = new SessionTurn(this.host, this.query, response, this.unconsumed, () => this.close());
+    const { cancelled } = turn;
     const idleLimit = options?.timeoutMs && options.timeoutMs > 0 && options.timeoutMs < NO_TIMEOUT_MS ? options.timeoutMs : undefined;
     try {
       if (signal?.aborted) throw new Error(ABORTED);
-      signal?.addEventListener("abort", abort, { once: true });
-      const { input, results } = await prepareTurnPayload(model, fresh, seed, thinking, options, cancelled);
-      await this.syncSettings(model, transcript, thinking, cancelled, turn);
+      signal?.addEventListener("abort", turn.abort, { once: true });
+      const payload = prepareTurnPayload(model, fresh, seed, thinking, options);
+      const { input, results } = applyReplacement(payload, await Promise.race([cancelled, payload.replacement]));
+      await Promise.race([cancelled, this.ready]);
+      if (model.id !== this.modelId) {
+        turn.unsettled = true;
+        await Promise.race([cancelled, this.query.setModel(model.id)]);
+        this.modelId = model.id;
+      }
+      if (thinking.effort !== this.effort) {
+        turn.unsettled = true;
+        await Promise.race([cancelled, this.query.applyFlagSettings({ effortLevel: thinking.effort ?? null })]);
+        this.effort = thinking.effort;
+      }
+      if (transcript.toolsKey !== this.toolsKey) {
+        turn.unsettled = true;
+        await Promise.race([cancelled, this.bridge.replace(transcript.tools)]);
+        this.toolsKey = transcript.toolsKey;
+        this.toolCount = transcript.tools.length;
+      }
+      turn.unsettled = false;
       if (signal?.aborted) throw new Error(ABORTED);
       turn.delivered = true;
       this.deliverTurn(fresh, input, results);
-      const outcome = await consumeTurnStream({
-        messages: this.messages, model, response, options, idleLimit, abortedMessage: ABORTED,
-        isInterrupted: () => turn.interrupted, hasUnconsumed: () => this.unconsumed.size > 0, stderr: () => this.stderr,
-        onConsumed: uuids => { for (const uuid of uuids) this.unconsumed.delete(uuid); },
-        onLastUuid: uuid => { this.lastUuid = uuid; },
-        onRateLimit: info => this.host.onRateLimit?.(info),
-        onResult: result => this.host.onResult?.(result),
-        onInterruptedResult: () => { turn.settled = true; },
-      });
-      this.completeTurn(outcome, response, stream);
+      for (;;) {
+        const next = await nextMessage(this.messages, idleLimit);
+        if (next.done) throw new Error(`Claude Code exited before the turn finished.${this.stderr ? ` ${this.stderr.trim()}` : ""}`);
+        const message = next.value;
+        await options?.onProviderStreamEvent?.(message, model);
+        this.recordMessage(message);
+        const outcome = turn.apply(message);
+        if (outcome) return this.completeTurn(outcome, response, stream);
+      }
     } catch (error) {
       this.failTurn(error, response.output, stream, before, seed, signal, turn);
     } finally {
-      clearTimeout(grace);
-      signal?.removeEventListener("abort", abort);
+      turn.cleanup(signal);
       this.lastUsed = Date.now();
       stream.end();
       this.host.onSettled?.();
     }
   }
 
-  /** Bring the running session to what this request asks for, keeping its history. */
-  private async syncSettings(
-    model: Model<Api>, transcript: Transcript, thinking: Thinking, cancelled: Promise<never>, turn: TurnState,
-  ): Promise<void> {
-    await Promise.race([cancelled, this.ready]);
-    if (model.id !== this.modelId) {
-      turn.unsettled = true;
-      await Promise.race([cancelled, this.query.setModel(model.id)]);
-      this.modelId = model.id;
+  /** Claude Code persists a chain of top-level user and assistant messages. */
+  private recordMessage(message: SDKMessage): void {
+    if ("user_message_uuids" in message) {
+      for (const uuid of message.user_message_uuids ?? []) this.unconsumed.delete(uuid);
     }
-    if (thinking.effort !== this.effort) {
-      turn.unsettled = true;
-      await Promise.race([cancelled, this.query.applyFlagSettings({ effortLevel: thinking.effort ?? null })]);
-      this.effort = thinking.effort;
+    if ((message.type === "assistant" || message.type === "user") && message.parent_tool_use_id === null && message.uuid) {
+      this.lastUuid = message.uuid;
     }
-    if (transcript.toolsKey !== this.toolsKey) {
-      turn.unsettled = true;
-      await Promise.race([cancelled, this.bridge.replace(transcript.tools)]);
-      this.toolsKey = transcript.toolsKey;
-      this.toolCount = transcript.tools.length;
-    }
-    turn.unsettled = false;
   }
 
   /**
@@ -302,7 +284,7 @@ export class AgentSession {
     before: State,
     seed: boolean,
     signal: AbortSignal | undefined,
-    turn: TurnState,
+    turn: SessionTurn,
   ): void {
     const aborted = turn.interrupted || signal?.aborted === true;
     output.stopReason = aborted ? "aborted" : "error";
