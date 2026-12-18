@@ -146,7 +146,7 @@ def read(report: Report, open_page: OpenPage) -> EvalSnapshot:
 
 
 @contextmanager
-def browser() -> Generator[OpenPage]:  # pragma: no cover - needs network and Chromium
+def browser() -> Generator[OpenPage]:
     """One headless Chromium page; returns final URL, status and script texts."""
     from playwright.sync_api import Error, sync_playwright
 
@@ -278,7 +278,7 @@ def load_report(path: str) -> Report:
 def main(arguments: list[str], open_page: OpenPage | None = None) -> int:
     if arguments[:1] == ["read"] and len(arguments) == 3:
         report = load_report(arguments[1])
-        if open_page is None:  # pragma: no cover - needs network and Chromium
+        if open_page is None:
             with browser() as page:
                 snapshot = read(report, page)
         else:

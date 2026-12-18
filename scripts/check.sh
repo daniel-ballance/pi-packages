@@ -28,6 +28,36 @@ unset T3_MCP_URL T3_MCP_BEARER_TOKEN T3_PI_RUNTIME_MODE T3_PI_MCP_EXTENSION_PATH
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
+UV_BIN="${UV:-}"
+if [[ -z "$UV_BIN" ]] && command -v mise >/dev/null 2>&1; then
+  UV_BIN="$(mise which uv 2>/dev/null || true)"
+fi
+if [[ -z "$UV_BIN" ]]; then
+  UV_BIN="$(command -v uv || true)"
+fi
+if [[ -z "$UV_BIN" ]]; then
+  printf '%s\n' 'uv is required to verify scripts/pareto and global/tests' >&2
+  exit 1
+fi
+export UV="$UV_BIN"
+
+# Every suite also writes a JUnit report: slop-guard checks that the tests ran,
+# that none failed or was skipped, and that no suite shrank below its floor.
+# Set JUNIT_REPORT_DIR to an empty directory to keep the reports.
+if [[ -z "${JUNIT_REPORT_DIR:-}" ]]; then
+  JUNIT_REPORT_DIR="$(mktemp -d -t pi-packages-junit.XXXXXX)"
+  trap 'rm -rf "$JUNIT_REPORT_DIR"' EXIT
+fi
+export JUNIT_REPORT_DIR
+JUNIT_NODE_OPTIONS="--test-reporter=\"$ROOT/test/support/junit-reporter.mjs\" --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout"
+
+# run_node_tests <suite> <command...>: the reporter names its file <suite>.<cli|t3>.xml.
+run_node_tests() {
+  local suite="$1"
+  shift
+  JUNIT_REPORT_SUITE="$suite" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$JUNIT_NODE_OPTIONS" "$@"
+}
+
 printf '%s\n' '== repository configuration =='
 node scripts/check-json.mjs
 node scripts/root-package.mjs --check
@@ -38,7 +68,7 @@ printf '\n%s\n' '== script types =='
 printf '\n%s\n' '== shared modules =='
 node scripts/sync-shared.mjs --check
 printf '\n%s\n' '== repository tests =='
-"$PACKAGE_MANAGER" run test
+run_node_tests root "$PACKAGE_MANAGER" run test
 
 if [[ -f "$ROOT/.pi/subagents.json" ]]; then
   printf '%s\n' '== project subagent policy =='
@@ -55,7 +85,8 @@ if [[ -f "$ROOT/.pi/subagents.json" ]]; then
 fi
 
 printf '\n%s\n' '== global Pi configuration =='
-python3 -B -m unittest discover -s global/tests
+PYTHONDONTWRITEBYTECODE=1 "$UV_BIN" run --quiet --project scripts/pareto --locked python -m pytest \
+  -c /dev/null --rootdir global -p no:cacheprovider -q --junitxml="$JUNIT_REPORT_DIR/global.xml" global/tests
 (
   cd "$ROOT/packages/subagents"
   POLICY_PATH="$ROOT/global/subagents.json" node --import tsx --input-type=module -e '
@@ -68,7 +99,7 @@ python3 -B -m unittest discover -s global/tests
 
 # Packages lint their skills with this repository tool, so test it first.
 printf '\n%s\n' '== lint-skill: test =='
-"$PACKAGE_MANAGER" --prefix scripts/lint-skill run test
+run_node_tests lint-skill "$PACKAGE_MANAGER" --prefix scripts/lint-skill run test
 
 shopt -s nullglob
 local_skills=(.pi/skills/*/SKILL.md)
@@ -80,23 +111,12 @@ for skill_md in "${local_skills[@]}"; do
 done
 
 printf '\n%s\n' '== pareto: check & test =='
-UV_BIN="${UV:-}"
-if [[ -z "$UV_BIN" ]] && command -v mise >/dev/null 2>&1; then
-  UV_BIN="$(mise which uv 2>/dev/null || true)"
-fi
-if [[ -z "$UV_BIN" ]]; then
-  UV_BIN="$(command -v uv || true)"
-fi
-if [[ -z "$UV_BIN" ]]; then
-  printf '%s\n' 'uv is required to verify scripts/pareto' >&2
-  exit 1
-fi
 (
   cd "$ROOT/scripts/pareto"
   "$UV_BIN" run --locked ruff format --check . ../../.pi/skills/pareto/scripts
   "$UV_BIN" run --locked ruff check . ../../.pi/skills/pareto/scripts
   "$UV_BIN" run --locked ty check . ../../.pi/skills/pareto/scripts
-  "$UV_BIN" run --locked python -m pytest
+  "$UV_BIN" run --locked python -m pytest --junitxml="$JUNIT_REPORT_DIR/pareto.xml"
 )
 
 shopt -s nullglob
@@ -112,7 +132,10 @@ for package_json in "${package_jsons[@]}"; do
   printf '\n== %s: check ==\n' "$package_name"
   "$PACKAGE_MANAGER" --prefix "$package_dir" run check
   printf '\n== %s: test ==\n' "$package_name"
-  "$PACKAGE_MANAGER" --prefix "$package_dir" run test
+  run_node_tests "$package_name" "$PACKAGE_MANAGER" --prefix "$package_dir" run test
 done
+
+printf '\n%s\n' '== slop-guard =='
+"$ROOT/scripts/slop-guard.sh"
 
 printf '\n%s\n' 'Root check passed.'
