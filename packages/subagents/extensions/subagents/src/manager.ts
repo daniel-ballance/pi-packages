@@ -111,7 +111,7 @@ export class SubagentManager extends AgentRegistry {
     record.pid = child.child.pid;
     if (record.pid) record.startedAt ??= new Date().toISOString();
     this.persist(record);
-    const state = await child.request({ type: "get_state" });
+    const state = await child.state();
     verifySession(record, state);
     if (config.selection) {
       await child.request({ type: "prompt", message: "/_child-policy-check" });
@@ -165,7 +165,11 @@ export class SubagentManager extends AgentRegistry {
     this.runs.handle(record, packet, delivery);
   }
 
-  summary(id: string) { return this.list(true).find(record => record.id === id)!; }
+  summary(id: string) {
+    const summary = this.list(true).find(record => record.id === id);
+    if (!summary) throw new Error(`Unknown subagent: ${id}`);
+    return summary;
+  }
 
   async send(id: string, message: string, behavior?: "steer" | "followUp") {
     if (!message.trim()) throw new Error("message must not be empty");
@@ -184,7 +188,7 @@ export class SubagentManager extends AgentRegistry {
         const response = await child.request({ type: "prompt", message, ...(behavior ? { streamingBehavior: behavior } : {}) });
         disposition = acceptPrompt(record, submission, response);
         if ((disposition === "handled" || message.startsWith("/")) && record.runRevision === submission.revision) {
-          const state = await child.request({ type: "get_state" });
+          const state = await child.state();
           noWork = reconcilePrompt(record, submission, disposition, state);
         }
       } catch (error) {
@@ -225,7 +229,7 @@ export class SubagentManager extends AgentRegistry {
       await child.request({ type: "clear_queue" });
       this.runs.markAbortIntent(record);
       await child.request({ type: "abort" });
-      const state = await child.request({ type: "get_state" });
+      const state = await child.state();
       if (state.isStreaming !== false) throw new Error("Abort acknowledged but child still reports streaming or unknown state; cancellation unconfirmed");
       if (this.submitting.has(id)) throw new Error("Prompt submission is still in flight; a late run may still start. Cancellation unconfirmed.");
       if (record.uncertainSubmission) throw new Error("Prompt acceptance remains unknown; cancellation unconfirmed. Close or kill the process.");
