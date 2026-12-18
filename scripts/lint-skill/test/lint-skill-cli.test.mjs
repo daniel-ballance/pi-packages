@@ -1,3 +1,4 @@
+// @ts-check
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -8,24 +9,40 @@ import { fileURLToPath } from "node:url";
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const cli = join(packageRoot, "lint-skill.mjs");
 
+/** @param {string} stdout @returns {import("../lint-skill.mjs").Envelope} */
+const parseReport = stdout => JSON.parse(stdout);
+
+/**
+ * @typedef {Pick<import("node:child_process").SpawnSyncOptions, "cwd" | "env" | "timeout">} RunOptions
+ * @param {string[]} args
+ * @param {RunOptions} [options]
+ */
 function run(args, options = {}) {
   return runExecutable(cli, args, options);
 }
 
+/**
+ * @param {string} executable
+ * @param {string[]} args
+ * @param {RunOptions} [options]
+ */
 function runExecutable(executable, args, options = {}) {
   return spawnSync(process.execPath, [executable, ...args], {
     cwd: options.cwd ?? packageRoot,
+    timeout: options.timeout,
     encoding: "utf8",
     env: { ...process.env, ...(options.env ?? {}) },
   });
 }
 
+/** @param {import("node:test").TestContext} t @param {string} name */
 function tempDirectory(t, name) {
   const root = mkdtempSync(join(tmpdir(), `lint-skill-${name}-`));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
 
+/** @param {string} parent @param {string} name */
 function makeSkill(parent, name, body = "A useful skill.\n") {
   const skill = join(parent, name);
   mkdirSync(skill, { recursive: true });
@@ -65,7 +82,7 @@ test("an option cannot consume another option as its value", () => {
 
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  assert.match(JSON.parse(result.stdout).errors[0], /--format requires a value/);
+  assert.match(parseReport(result.stdout).errors[0], /--format requires a value/);
 });
 
 test("an empty config option is rejected before filesystem access", () => {
@@ -73,7 +90,7 @@ test("an empty config option is rejected before filesystem access", () => {
 
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  assert.match(JSON.parse(result.stdout).errors[0], /--config requires a value/);
+  assert.match(parseReport(result.stdout).errors[0], /--config requires a value/);
 });
 
 test("invalid JSON invocation returns the frozen envelope and exit 2", () => {
@@ -81,7 +98,7 @@ test("invalid JSON invocation returns the frozen envelope and exit 2", () => {
 
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  assert.deepEqual(JSON.parse(result.stdout), {
+  assert.deepEqual(parseReport(result.stdout), {
     schemaVersion: 1,
     complete: false,
     results: [],
@@ -109,18 +126,19 @@ test("config selectors are relative to the config and exceptions stay skill-loca
 
   const selected = run([skill, "--config", configPath, "--format", "json"], { cwd: "/" });
   assert.equal(selected.status, 0, selected.stderr);
-  assert.deepEqual(JSON.parse(selected.stdout).results[0].appliedExceptions, [
+  assert.deepEqual(parseReport(selected.stdout).results[0].appliedExceptions, [
     { rule: "orphan", path: "LICENSE", reason: "Legal attribution" },
   ]);
 
   const unselected = run([other, "--config", configPath, "--format", "json"], { cwd: "/" });
   assert.equal(unselected.status, 0, unselected.stderr);
-  assert.deepEqual(JSON.parse(unselected.stdout).results[0].appliedExceptions, []);
+  assert.deepEqual(parseReport(unselected.stdout).results[0].appliedExceptions, []);
 });
 
 test("config validation rejects the frozen schema violations through the CLI", (t) => {
   const root = tempDirectory(t, "invalid-config");
   const skill = makeSkill(root, "example");
+  /** @type {[Record<string, unknown>, RegExp][]} */
   const cases = [
     [{ version: 1, skills: [], extra: true }, /unknown key/],
     [{ version: 1, skills: [{ path: "./a", exceptions: [] }, { path: "a", exceptions: [] }] }, /duplicates/],
@@ -136,7 +154,7 @@ test("config validation rejects the frozen schema violations through the CLI", (
     const result = run([skill, "--config", config, "--format", "json"], { cwd: "/" });
     assert.equal(result.status, 2, result.stderr);
     assert.equal(result.stderr, "");
-    assert.ok(JSON.parse(result.stdout).errors.some((message) => pattern.test(message)));
+    assert.ok(parseReport(result.stdout).errors.some((message) => pattern.test(message)));
   }
 });
 
@@ -146,7 +164,7 @@ test("duplicate skill arguments produce one deterministic JSON result", (t) => {
   const result = run([skill, skill, "--format", "json"], { cwd: "/" });
 
   assert.equal(result.status, 0, result.stderr);
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.equal(report.results.length, 1);
   assert.equal(report.results[0].skill, skill);
 });
@@ -169,8 +187,8 @@ test("warnings are allowed normally and fail under strict mode", (t) => {
   const strict = run([skill, "--strict", "--format", "json"], { cwd: "/" });
   assert.equal(normal.status, 0, normal.stderr);
   assert.equal(strict.status, 1, strict.stderr);
-  assert.equal(JSON.parse(normal.stdout).counts.warning, JSON.parse(strict.stdout).counts.warning);
-  assert.ok(JSON.parse(normal.stdout).counts.warning > 0);
+  assert.equal(parseReport(normal.stdout).counts.warning, parseReport(strict.stdout).counts.warning);
+  assert.ok(parseReport(normal.stdout).counts.warning > 0);
 });
 
 test("oversized input is incomplete and exits 2 before lint errors can pass", (t) => {
@@ -180,7 +198,7 @@ test("oversized input is incomplete and exits 2 before lint errors can pass", (t
 
   const result = run([skill, "--format", "json"], { cwd: "/" });
   assert.equal(result.status, 2, result.stderr);
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.equal(report.complete, false);
 });
 
@@ -192,7 +210,7 @@ test("broken references are errors in both JSON and text output", (t) => {
 
   const json = run([skill, "--format", "json"], { cwd: "/" });
   assert.equal(json.status, 1, json.stderr);
-  const report = JSON.parse(json.stdout);
+  const report = parseReport(json.stdout);
   assert.ok(report.counts.error > 0);
   assert.equal(report.complete, true);
 
@@ -211,7 +229,7 @@ test("resource roots that omit a skill fail instead of being silently skipped", 
 
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.equal(report.complete, false);
   assert.match(report.errors[0], /does not contain skill root/);
 });
@@ -227,7 +245,7 @@ test("resolved skill roots must also be inside the resource root", (t) => {
 
   const result = run([lexicalSkill, "--resource-root", scope, "--format", "json"], { cwd: "/" });
   assert.equal(result.status, 2);
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.match(report.errors[0], /resolved skill root/);
 });
 
@@ -269,7 +287,7 @@ test("configured exact-file exceptions are passed through and reported as applie
 
   const result = run([skill, "--config", config, "--format", "json"], { cwd: "/" });
   assert.equal(result.status, 0, result.stderr);
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.deepEqual(report.results[0].appliedExceptions, [
     { rule: "orphan", path: "LICENSE", reason: "Legal attribution" },
   ]);
@@ -287,7 +305,7 @@ test("non-regular config paths fail without blocking", (t) => {
   assert.equal(result.status, 2);
   assert.equal(result.error, undefined);
   assert.equal(result.stderr, "");
-  assert.match(JSON.parse(result.stdout).errors[0], /regular file/);
+  assert.match(parseReport(result.stdout).errors[0], /regular file/);
 });
 
 test("oversized config files are rejected before parsing", (t) => {
@@ -298,7 +316,7 @@ test("oversized config files are rejected before parsing", (t) => {
   const result = run(["/tmp", "--config", config, "--format", "json"], { cwd: "/" });
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  assert.match(JSON.parse(result.stdout).errors[0], /exceeds/);
+  assert.match(parseReport(result.stdout).errors[0], /exceeds/);
 });
 
 test("a malformed config is a clean JSON configuration failure", (t) => {
@@ -317,7 +335,7 @@ test("a malformed config is a clean JSON configuration failure", (t) => {
 
   assert.equal(result.status, 2);
   assert.equal(result.stderr, "");
-  const report = JSON.parse(result.stdout);
+  const report = parseReport(result.stdout);
   assert.equal(report.schemaVersion, 1);
   assert.equal(report.complete, false);
   assert.deepEqual(report.results, []);

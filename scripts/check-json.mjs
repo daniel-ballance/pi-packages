@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -10,6 +11,7 @@ const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "
   .split("\0")
   .filter(Boolean);
 
+/** @param {string} file */
 function isConfigurationJson(file) {
   const name = basename(file);
   return (

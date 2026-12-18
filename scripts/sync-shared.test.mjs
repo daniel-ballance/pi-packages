@@ -1,3 +1,4 @@
+// @ts-check
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ function fixture() {
   copyFileSync(script, join(root, "scripts/sync-shared.mjs"));
   writeFileSync(join(root, "shared/host.ts"), "export const host = 1;\n");
   writeFileSync(join(root, "shared/copies.json"), JSON.stringify({ "host.ts": ["packages/a/src/host.ts", "packages/b/src/host.ts"] }));
+  /** @param {...string} args */
   const run = (...args) => spawnSync(process.execPath, [join(root, "scripts/sync-shared.mjs"), ...args], { encoding: "utf8" });
   return { root, run, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }

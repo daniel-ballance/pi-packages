@@ -1,3 +1,4 @@
+// @ts-check
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { mkdtemp, mkdir, symlink, unlink, writeFile, rm } from "node:fs/promises";
@@ -6,6 +7,12 @@ import path from "node:path";
 import test from "node:test";
 import { lintSkill } from "../lib/lint-skill.mjs";
 
+/** @import { Report } from "../lib/report.mjs" */
+
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {Record<string, string>} files
+ */
 async function fixture(t, files, name = "example") {
   const root = await mkdtemp(path.join(tmpdir(), "lint-skill-"));
   const skill = path.join(root, name);
@@ -22,10 +29,12 @@ async function fixture(t, files, name = "example") {
 const valid = (body = "Instructions\n") =>
   `---\nname: example\ndescription: A useful skill.\n---\n${body}`;
 
+/** @param {Report} report @param {string} ruleId */
 function rule(report, ruleId) {
   return report.findings.filter((finding) => finding.ruleId === ruleId);
 }
 
+/** @param {Report} report @param {string} target */
 function dependency(report, target) {
   return report.dependencies.find((item) => item.target === target);
 }
@@ -70,7 +79,7 @@ test("Markdown links establish shortest routes, while code and bare paths do not
   const report = lintSkill(skill);
 
   assert.equal(rule(report, "resources/depth").length, 1);
-  assert.ok(rule(report, "resources/depth")[0].route.includes(path.join(skill, "guide.md")));
+  assert.ok(rule(report, "resources/depth")[0].route?.includes(path.join(skill, "guide.md")));
   assert.equal(rule(report, "resources/orphan").length, 2);
   assert.ok(rule(report, "resources/orphan").every((finding) => ["orphan.md", "ignored.md"].some((name) => finding.path.endsWith(name))));
 });
@@ -100,7 +109,7 @@ test("broken links, fragments, URLs, and invalid escapes have explicit outcomes"
   assert.equal(rule(report, "references/missing").length, 1);
   assert.equal(rule(report, "references/invalid-encoding").length, 1);
   assert.equal(report.dependencies.length, 1);
-  assert.equal(report.dependencies.find((item) => item.kind === "url").status, "unverified");
+  assert.equal(report.dependencies.find((item) => item.kind === "url")?.status, "unverified");
 });
 
 test("orphan exceptions and depth exceptions are applied and echoed", async (t) => {
@@ -150,8 +159,8 @@ test("resource roots permit shared files but do not flatten another skill", asyn
   await writeFile(path.join(root, "other", "SKILL.md"), valid().replaceAll("example", "other"));
 
   const report = lintSkill(skill, { resourceRoot: root });
-  assert.equal(dependency(report, path.join(root, "shared.md")).status, "exists");
-  assert.equal(dependency(report, path.join(root, "other", "SKILL.md")).kind, "skill");
+  assert.equal(dependency(report, path.join(root, "shared.md"))?.status, "exists");
+  assert.equal(dependency(report, path.join(root, "other", "SKILL.md"))?.kind, "skill");
   assert.equal(rule(report, "resources/orphan").length, 0);
 });
 
@@ -287,7 +296,7 @@ test("external routes and terminal URLs use shortest depth routes", async (t) =>
   const depths = rule(report, "resources/depth");
   assert.equal(depths.length, 2);
   assert.ok(depths.some((finding) => finding.path.endsWith("asset.txt") && finding.depth === 3));
-  assert.ok(depths.some((finding) => finding.route.at(-1) === "https://example.test"));
+  assert.ok(depths.some((finding) => finding.route?.at(-1) === "https://example.test"));
 });
 
 test("a SKILL.md symlink outside scope is an incomplete operational result", async (t) => {
@@ -308,6 +317,7 @@ test("limit boundaries accept exactly the budget and reject one below it", async
   });
   const rootBytes = statSync(path.join(skill, "SKILL.md")).size;
   const docBytes = statSync(path.join(skill, "doc.md")).size;
+  /** @type {[keyof import("../lib/lint-skill.mjs").Limits, number, number][]} */
   const cases = [
     ["fileBytes", Math.max(rootBytes, docBytes), Math.max(rootBytes, docBytes) - 1],
     ["totalBytes", rootBytes + docBytes, rootBytes + docBytes - 1],
@@ -368,11 +378,12 @@ test("frontmatter length boundaries and optional field types are exact", async (
 });
 
 test("invalid directory and options inputs are incomplete without linting cwd", () => {
-  const invalidDirectory = lintSkill(42);
+  const invoke = /** @type {(directory: unknown, options?: unknown) => ReturnType<typeof lintSkill>} */ (lintSkill);
+  const invalidDirectory = invoke(42);
   assert.equal(invalidDirectory.complete, false);
   assert.ok(invalidDirectory.findings.some((finding) => finding.ruleId === "operational/arguments"));
 
-  const invalidOptions = lintSkill("/definitely-not-a-real-skill", null);
+  const invalidOptions = invoke("/definitely-not-a-real-skill", null);
   assert.equal(invalidOptions.complete, false);
   assert.ok(invalidOptions.findings.some((finding) => finding.ruleId === "operational/arguments"));
 });

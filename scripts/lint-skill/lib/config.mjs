@@ -1,5 +1,7 @@
+// @ts-check
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, normalize, resolve, win32 } from "node:path";
+import { errorMessage } from "./report.mjs";
 
 const CONFIG_KEYS = new Set(["version", "skills"]);
 const SKILL_KEYS = new Set(["path", "exceptions"]);
@@ -8,6 +10,7 @@ const RULES = new Set(["orphan", "depth"]);
 const MAX_CONFIG_BYTES = 1024 * 1024;
 
 export class LintSkillConfigError extends Error {
+  /** @param {string | string[]} messages */
   constructor(messages) {
     const normalized = Array.isArray(messages) ? messages : [messages];
     super(normalized.join("; "));
@@ -16,26 +19,43 @@ export class LintSkillConfigError extends Error {
   }
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/**
+ * @param {Record<string, unknown>} value
+ * @param {ReadonlySet<string>} allowed
+ */
 function unknownKeys(value, allowed) {
   return Object.keys(value).filter((key) => !allowed.has(key));
 }
 
+/** @param {string} value */
 function windowsAbsolute(value) {
   return win32.isAbsolute(value) || /^[A-Za-z]:[\\/]/u.test(value) || value.startsWith("\\\\");
 }
 
+/** @param {string | undefined} configFile */
 function configPath(configFile) {
   return resolve(configFile ?? process.cwd());
 }
 
+/** @param {string} value */
 function exceptionPathKey(value) {
   return value.replaceAll("\\", "/").split("/").filter((part) => part !== "" && part !== ".").join("/");
 }
 
+/**
+ * @param {unknown} raw
+ * @param {number} skillIndex
+ * @param {number} exceptionIndex
+ * @param {string[]} issues
+ */
 function validateException(raw, skillIndex, exceptionIndex, issues) {
   const label = `skills[${skillIndex}].exceptions[${exceptionIndex}]`;
   if (!isRecord(raw)) {
@@ -67,7 +87,7 @@ function validateException(raw, skillIndex, exceptionIndex, issues) {
   if (rule === "depth") {
     if (!Object.hasOwn(raw, "maxDepth")) {
       issues.push(`${label}.maxDepth is required for a depth exception`);
-    } else if (!Number.isSafeInteger(raw.maxDepth) || raw.maxDepth < 3 || raw.maxDepth > 100) {
+    } else if (typeof raw.maxDepth !== "number" || !Number.isSafeInteger(raw.maxDepth) || raw.maxDepth < 3 || raw.maxDepth > 100) {
       issues.push(`${label}.maxDepth must be an integer from 3 to 100`);
     }
   } else if (Object.hasOwn(raw, "maxDepth")) {
@@ -82,12 +102,19 @@ function validateException(raw, skillIndex, exceptionIndex, issues) {
   };
 }
 
+/**
+ * @param {Record<string, unknown>} rawSkill
+ * @param {number} skillIndex
+ * @param {string[]} issues
+ */
 function validateExceptions(rawSkill, skillIndex, issues) {
   const label = `skills[${skillIndex}]`;
   if (!Array.isArray(rawSkill.exceptions)) {
     issues.push(`${label}.exceptions must be an array`);
   }
+  /** @type {NonNullable<ReturnType<typeof validateException>>[]} */
   const exceptions = [];
+  /** @type {Map<string, string>} */
   const exceptionKeys = new Map();
   if (Array.isArray(rawSkill.exceptions)) {
     rawSkill.exceptions.forEach((rawException, exceptionIndex) => {
@@ -109,6 +136,13 @@ function validateExceptions(rawSkill, skillIndex, issues) {
   return exceptions;
 }
 
+/**
+ * @param {unknown} rawSkill
+ * @param {number} skillIndex
+ * @param {string} directory
+ * @param {Map<string, string>} selectors
+ * @param {string[]} issues
+ */
 function validateSkill(rawSkill, skillIndex, directory, selectors, issues) {
   const label = `skills[${skillIndex}]`;
   if (!isRecord(rawSkill)) {
@@ -137,9 +171,15 @@ function validateSkill(rawSkill, skillIndex, directory, selectors, issues) {
   return { path: selector, resolvedPath: resolvedSelector, exceptions };
 }
 
+/**
+ * @typedef {{ path: string, resolvedPath: string, exceptions: import("./report.mjs").AppliedException[] }} SkillConfig
+ * @param {unknown} value
+ * @param {{ filePath?: string }} [options]
+ */
 function validateLintSkillConfig(value, options = {}) {
   const filePath = configPath(options.filePath);
   const directory = resolve(filePath, "..");
+  /** @type {string[]} */
   const issues = [];
 
   if (!isRecord(value)) {
@@ -155,7 +195,9 @@ function validateLintSkillConfig(value, options = {}) {
     issues.push("config.skills must be an array");
   }
 
+  /** @type {NonNullable<ReturnType<typeof validateSkill>>[]} */
   const skills = [];
+  /** @type {Map<string, string>} */
   const selectors = new Map();
   if (Array.isArray(value.skills)) {
     value.skills.forEach((rawSkill, skillIndex) => {
@@ -168,16 +210,17 @@ function validateLintSkillConfig(value, options = {}) {
     throw new LintSkillConfigError(issues);
   }
 
-  return { version: 1, filePath, directory, skills };
+  return { version: 1, filePath, directory, skills: /** @type {SkillConfig[]} */ (skills) };
 }
 
+/** @param {string} file */
 export function readLintSkillConfig(file) {
   const filePath = configPath(file);
   let metadata;
   try {
     metadata = statSync(filePath);
   } catch (error) {
-    throw new LintSkillConfigError(`unable to read config ${filePath}: ${error.message}`);
+    throw new LintSkillConfigError(`unable to read config ${filePath}: ${errorMessage(error)}`);
   }
   if (!metadata.isFile()) {
     throw new LintSkillConfigError(`config must be a regular file: ${filePath}`);
@@ -190,18 +233,23 @@ export function readLintSkillConfig(file) {
   try {
     source = readFileSync(filePath, "utf8");
   } catch (error) {
-    throw new LintSkillConfigError(`unable to read config ${filePath}: ${error.message}`);
+    throw new LintSkillConfigError(`unable to read config ${filePath}: ${errorMessage(error)}`);
   }
 
+  /** @type {unknown} */
   let value;
   try {
     value = JSON.parse(source);
   } catch (error) {
-    throw new LintSkillConfigError(`invalid JSON in ${filePath}: ${error.message}`);
+    throw new LintSkillConfigError(`invalid JSON in ${filePath}: ${errorMessage(error)}`);
   }
   return validateLintSkillConfig(value, { filePath });
 }
 
+/**
+ * @param {ReturnType<typeof readLintSkillConfig>} config
+ * @param {string} skillDirectory
+ */
 export function exceptionsForSkill(config, skillDirectory) {
   const selected = normalize(resolve(skillDirectory));
   const entry = config.skills.find((skill) => skill.resolvedPath === selected);

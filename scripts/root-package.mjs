@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,11 @@ import { fileURLToPath } from "node:url";
 
 const RESOURCES = /** @type {const} */ (["extensions", "skills", "prompts", "themes"]);
 
-/** @param {string} path */
+/**
+ * @typedef {{ name: string, workspaces?: string[], piBundle?: string[], pi?: Partial<Resources> }} Manifest
+ * @param {string} path
+ * @returns {Manifest}
+ */
 const readJson = path => JSON.parse(readFileSync(path, "utf8"));
 
 /**
@@ -18,7 +23,6 @@ const readJson = path => JSON.parse(readFileSync(path, "utf8"));
 export function workspacePackages(root) {
   /** @type {Map<string, Workspace>} */
   const packages = new Map();
-  /** @type {string[]} */
   const patterns = readJson(join(root, "package.json")).workspaces ?? [];
   for (const pattern of patterns) {
     const base = pattern.endsWith("/*") ? pattern.slice(0, -2) : pattern;
@@ -27,7 +31,6 @@ export function workspacePackages(root) {
       .filter(entry => entry.isDirectory()).map(entry => `${base}/${entry.name}`).sort();
     for (const dir of dirs) {
       if (!existsSync(join(root, dir, "package.json"))) continue;
-      /** @type {string} */
       const name = readJson(join(root, dir, "package.json")).name;
       const previous = packages.get(name);
       if (previous !== undefined) throw new Error(`Workspace name ${name} is used by ${previous.dir} and ${dir}`);
@@ -86,7 +89,7 @@ function main(args) {
   const expected = rootManifest(root);
   if (mode === undefined) {
     writeFileSync(path, `${JSON.stringify({ ...manifest, pi: expected }, null, 2)}\n`);
-    console.log(`Wrote package.json pi from ${manifest.piBundle.length} piBundle members.`);
+    console.log(`Wrote package.json pi from ${manifest.piBundle?.length} piBundle members.`);
     return 0;
   }
   if (JSON.stringify(manifest.pi) === JSON.stringify(expected)) {

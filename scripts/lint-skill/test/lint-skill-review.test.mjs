@@ -1,3 +1,4 @@
+// @ts-check
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,6 +6,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { lintSkill } from '../lib/lint-skill.mjs';
 
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {string} source
+ */
 function skillFixture(t, source) {
   const root = mkdtempSync(join(tmpdir(), 'lint-skill-review-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -20,6 +25,7 @@ test('protocol-relative URLs stay URLs in depth diagnostics', (t) => {
   writeFileSync(join(skill, 'two.md'), '[external](//example.test/docs)\n');
   const report = lintSkill(skill);
   const finding = report.findings.find((item) => item.ruleId === 'resources/depth');
+  assert.ok(finding?.route);
   assert.equal(finding.path, join(skill, 'two.md'));
   assert.equal(finding.route.at(-1), '//example.test/docs');
   assert.equal(finding.depth, 3);
