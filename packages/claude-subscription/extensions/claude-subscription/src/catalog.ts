@@ -88,7 +88,7 @@ export async function refreshSubscriptionModels(context: RefreshModelsContext, h
   const sameSdk = context.stored?.etag === host.sdkVersion();
   if (!context.force && sameSdk && checkedAt !== undefined && Date.now() - checkedAt < CATALOG_MAX_AGE_MS) return;
   const scoped = context.credential?.type === "api_key" ? context.credential.env : undefined;
-  const models = await host.handshake(context.signal, query => discoverAccountModels(query, host.baseline, host.setAccount), scoped);
+  const models = await host.handshake(context.signal, query => discoverAccountModels(query, host.baseline, account => host.setAccount(account)), scoped);
   if (!models.length || context.signal.aborted) return;
   await context.publish({
     persist: { models, checkedAt: Date.now(), etag: host.sdkVersion() },
