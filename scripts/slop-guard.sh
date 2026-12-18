@@ -16,7 +16,7 @@
 set -euo pipefail
 
 SLOP_GUARD_REPOSITORY="https://github.com/daniel-ballance/slop-guard.git"
-SLOP_GUARD_COMMIT="5ebe6b13c6cd776a2a7cb68aaf8440dffe9456a5"
+SLOP_GUARD_COMMIT="7c7963d6b0a7476f79369c5b6d3826ffcd48ec43"
 SLOP_GUARD_PYTHON="3.15"
 
 # Report name and the least number of executed tests it must contain. Lowering a
@@ -132,8 +132,11 @@ gate() {
     typescript_reports+=(--stryker-report "$MUTATION_REPORT_DIR/stryker.json" --stryker-min-score "$TYPESCRIPT_MUTATION_FLOOR")
   fi
   printf 'slop-guard %s against %s\n' "${SLOP_GUARD_COMMIT:0:12}" "${base:0:12}"
-  py "${arguments[@]}" "${python_reports[@]}"
-  ts "${arguments[@]}" "${typescript_reports[@]}"
+  # Run both engines so one report shows every finding; the worse status wins.
+  local python_status=0 typescript_status=0
+  py "${arguments[@]}" "${python_reports[@]}" || python_status=$?
+  ts "${arguments[@]}" "${typescript_reports[@]}" || typescript_status=$?
+  return $((python_status > typescript_status ? python_status : typescript_status))
 }
 
 UV_BIN="$(find_uv)"
