@@ -4,19 +4,20 @@
 # alter the scanner that judges it.
 #
 #   scripts/slop-guard.sh                 run the gate (what check.sh calls)
+#   scripts/slop-guard.sh approve         owner only, at a terminal: record approval of this
+#                                         diff's policy and protected-file changes
 #   scripts/slop-guard.sh py <args...>    Python engine, e.g. `py doctor .`
 #   scripts/slop-guard.sh ts <args...>    TypeScript engine, e.g. `ts explain no-comments`
 #
 # Environment:
 #   SLOP_GUARD_BASE                  commit to compare against (default: merge base with origin/main)
-#   SLOP_GUARD_ALLOW_CONFIG_CHANGES  1 = an owner approves this diff's policy and protected-file changes
 #   JUNIT_REPORT_DIR                 directory of JUnit reports from check.sh; enables the report gates
 #   MUTATION_REPORT_DIR              directory of mutation reports from mutation.sh; enables the mutation gates
 #   SLOP_GUARD_CACHE                 where the pinned tool is built (default: ~/.cache/slop-guard)
 set -euo pipefail
 
 SLOP_GUARD_REPOSITORY="https://github.com/daniel-ballance/slop-guard.git"
-SLOP_GUARD_COMMIT="e29383d39cb6be3670c76b5ca599651bfa150472"
+SLOP_GUARD_COMMIT="6c44032c1f8290c0865945dc67326a8162163e92"
 SLOP_GUARD_PYTHON="3.15"
 
 # Report name and the least number of executed tests it must contain. Lowering a
@@ -112,16 +113,28 @@ report_arguments() {
   done
 }
 
-gate() {
+base_commit() {
   local base="${SLOP_GUARD_BASE:-}"
   if [[ -z "$base" ]]; then
     base="$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null)" ||
       fail "no merge base with origin/main; fetch it or set SLOP_GUARD_BASE"
   fi
+  printf '%s\n' "$base"
+}
+
+# Each engine lists the protected changes it sees, asks for a typed confirmation and
+# writes its own table in slop-guard.approval. Commit that file with the change.
+approve() {
+  local base
+  base="$(base_commit)"
+  py approve "$ROOT" --base "$base"
+  ts approve "$ROOT" --base "$base"
+}
+
+gate() {
+  local base
+  base="$(base_commit)"
   local -a arguments=(check "$ROOT" --base "$base" --protect-configs)
-  if [[ "${SLOP_GUARD_ALLOW_CONFIG_CHANGES:-}" == 1 ]]; then
-    arguments+=(--allow-config-changes)
-  fi
   local -a python_reports=() typescript_reports=()
   if [[ -n "${JUNIT_REPORT_DIR:-}" ]]; then
     mapfile -t python_reports < <(report_arguments "${PYTHON_REPORTS[@]}")
@@ -144,7 +157,8 @@ UV_BIN="$(find_uv)"
 
 case "${1:-gate}" in
   gate) gate ;;
+  approve) approve ;;
   py) shift; py "$@" ;;
   ts) shift; ts "$@" ;;
-  *) fail "usage: scripts/slop-guard.sh [gate | py <args...> | ts <args...>]" ;;
+  *) fail "usage: scripts/slop-guard.sh [gate | approve | py <args...> | ts <args...>]" ;;
 esac
