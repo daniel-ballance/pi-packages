@@ -22,7 +22,12 @@ export class ComputerSession {
     private startupTimeout = 20_000,
   ) {}
 
-  get connected(): boolean { return this.client?.getServerVersion() !== undefined; }
+  private connectedClient(): Client | undefined {
+    const client = this.client;
+    return client && client.getServerVersion() !== undefined ? client : undefined;
+  }
+
+  get connected(): boolean { return this.connectedClient() !== undefined; }
 
   async execute(args: Code, signal?: AbortSignal): Promise<CallToolResult> {
     if (this.busy || this.closing) throw new Error('Computer Use is busy. Run computer-use calls sequentially.');
@@ -57,7 +62,8 @@ export class ComputerSession {
   }
 
   private async connect(signal: AbortSignal): Promise<Client> {
-    if (this.connected) return this.client!;
+    const existing = this.connectedClient();
+    if (existing) return existing;
     signal.throwIfAborted();
     const installation = this.detect();
     if (!installation.available) throw new Error(installation.reason);
@@ -95,11 +101,12 @@ export class ComputerSession {
   }
 
   async endTurn(sessionId: string, turnId: string): Promise<void> {
-    if (!this.connected || !this.used || this.busy || this.closing) return;
+    const client = this.connectedClient();
+    if (!client || !this.used || this.busy || this.closing) return;
     this.used = false;
     // Host cleanup is deliberately not a model-facing tool.
     try {
-      await this.client!.callTool({ name: 'turn_ended', arguments: {
+      await client.callTool({ name: 'turn_ended', arguments: {
         hook_event_name: 'Stop', session_id: sessionId, turn_id: turnId,
       } }, undefined, { timeout: 5000, signal: this.lifetime.signal });
     } catch { await this.close(); }

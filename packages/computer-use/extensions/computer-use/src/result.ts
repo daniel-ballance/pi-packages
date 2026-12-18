@@ -17,44 +17,61 @@ export const ComputerUseOutputSchema = Type.Object({
   fullOutputError: Type.Optional(Type.String()),
 });
 
-export async function present(result: CallToolResult, tempBase: string = tmpdir()): Promise<AgentToolResult<{
-  isError: boolean;
-  fullOutput?: string;
-  fullOutputError?: string;
-}> & { isError?: boolean }> {
+const PREVIEW_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+/** Truncate UTF-8 text to at most maxBytes without splitting a Unicode code point. */
+function sliceUtf8(value: string, maxBytes: number): { text?: string; bytes: number; truncated: boolean } {
+  const bytes = Buffer.from(value);
+  const truncated = bytes.length > maxBytes;
+  let end = Math.min(maxBytes, bytes.length);
+  if (end < bytes.length) while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
+  return { text: end > 0 ? bytes.subarray(0, end).toString('utf8') : undefined, bytes: end, truncated };
+}
+
+function buildPreview(result: CallToolResult): { content: AgentToolResult<unknown>['content']; truncated: boolean } {
   const content: AgentToolResult<unknown>['content'] = [];
   let textBytes = 48 * 1024;
   let images = 0;
   let imageBytes = 0;
   let truncated = false;
-  const text = (value: string) => {
-    const bytes = Buffer.from(value);
-    if (bytes.length > textBytes) truncated = true;
-    // Avoid splitting a Unicode code point at the byte limit.
-    let end = Math.min(textBytes, bytes.length);
-    if (end < bytes.length) while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
-    if (end > 0) content.push({ type: 'text', text: bytes.subarray(0, end).toString('utf8') });
-    textBytes -= end;
+  const appendText = (value: string) => {
+    const slice = sliceUtf8(value, textBytes);
+    if (slice.truncated) truncated = true;
+    if (slice.text !== undefined) content.push({ type: 'text', text: slice.text });
+    textBytes -= slice.bytes;
   };
   for (const block of result.content) {
-    if (block.type === 'text') text(block.text);
+    if (block.type === 'text') appendText(block.text);
     else if (block.type === 'image' &&
-      ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(block.mimeType) &&
+      PREVIEW_IMAGE_TYPES.includes(block.mimeType) &&
       images < 4 && imageBytes + block.data.length <= 8 * 1024 * 1024) {
       images++;
       imageBytes += block.data.length;
       content.push({ type: 'image', data: block.data, mimeType: block.mimeType });
     } else truncated = true;
   }
-  if (result.structuredContent) text(JSON.stringify(result.structuredContent));
+  if (result.structuredContent) appendText(JSON.stringify(result.structuredContent));
+  return { content, truncated };
+}
+
+function serializePublicResult(result: CallToolResult): string {
+  const { _meta: _private, ...publicResult } = result;
+  return JSON.stringify(publicResult);
+}
+
+export async function present(result: CallToolResult, tempBase: string = tmpdir()): Promise<AgentToolResult<{
+  isError: boolean;
+  fullOutput?: string;
+  fullOutputError?: string;
+}> & { isError?: boolean }> {
+  const { content, truncated } = buildPreview(result);
   let fullOutput: string | undefined;
   let fullOutputError: string | undefined;
   if (truncated) {
     try {
       const directory = await mkdtemp(join(tempBase, 'pi-computer-use-'));
       fullOutput = join(directory, 'result.json');
-      const { _meta: _private, ...publicResult } = result;
-      await writeFile(fullOutput, JSON.stringify(publicResult), { mode: 0o600 });
+      await writeFile(fullOutput, serializePublicResult(result), { mode: 0o600 });
       content.unshift({ type: 'text', text: `Full Computer Use result: ${fullOutput} (preview limited to 48 KiB and four images).` });
     } catch (error) {
       fullOutput = undefined;
