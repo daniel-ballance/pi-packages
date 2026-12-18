@@ -82,6 +82,61 @@ function validateException(raw, skillIndex, exceptionIndex, issues) {
   };
 }
 
+function validateExceptions(rawSkill, skillIndex, issues) {
+  const label = `skills[${skillIndex}]`;
+  if (!Array.isArray(rawSkill.exceptions)) {
+    issues.push(`${label}.exceptions must be an array`);
+  }
+  const exceptions = [];
+  const exceptionKeys = new Map();
+  if (Array.isArray(rawSkill.exceptions)) {
+    rawSkill.exceptions.forEach((rawException, exceptionIndex) => {
+      const exception = validateException(rawException, skillIndex, exceptionIndex, issues);
+      if (!exception) return;
+      if (typeof exception.rule === "string" && typeof exception.path === "string") {
+        const key = `${exception.rule}\u0000${exceptionPathKey(exception.path)}`;
+        if (exceptionKeys.has(key)) {
+          issues.push(
+            `skills[${skillIndex}].exceptions[${exceptionIndex}] duplicates ${exceptionKeys.get(key)}`,
+          );
+        } else {
+          exceptionKeys.set(key, `skills[${skillIndex}].exceptions[${exceptionIndex}]`);
+        }
+      }
+      exceptions.push(exception);
+    });
+  }
+  return exceptions;
+}
+
+function validateSkill(rawSkill, skillIndex, directory, selectors, issues) {
+  const label = `skills[${skillIndex}]`;
+  if (!isRecord(rawSkill)) {
+    issues.push(`${label} must be an object`);
+    return;
+  }
+  for (const key of unknownKeys(rawSkill, SKILL_KEYS)) {
+    issues.push(`${label} has unknown key ${JSON.stringify(key)}`);
+  }
+
+  const selector = rawSkill.path;
+  let resolvedSelector = null;
+  if (typeof selector !== "string" || selector.length === 0 || isAbsolute(selector) || windowsAbsolute(selector)) {
+    issues.push(`${label}.path must be a non-empty relative path`);
+  } else if (selector.includes("\0")) {
+    issues.push(`${label}.path must not contain NUL`);
+  } else {
+    resolvedSelector = normalize(resolve(directory, selector));
+    if (selectors.has(resolvedSelector)) {
+      issues.push(`${label}.path duplicates ${selectors.get(resolvedSelector)}`);
+    } else {
+      selectors.set(resolvedSelector, `${label}.path`);
+    }
+  }
+  const exceptions = validateExceptions(rawSkill, skillIndex, issues);
+  return { path: selector, resolvedPath: resolvedSelector, exceptions };
+}
+
 function validateLintSkillConfig(value, options = {}) {
   const filePath = configPath(options.filePath);
   const directory = resolve(filePath, "..");
@@ -104,54 +159,8 @@ function validateLintSkillConfig(value, options = {}) {
   const selectors = new Map();
   if (Array.isArray(value.skills)) {
     value.skills.forEach((rawSkill, skillIndex) => {
-      const label = `skills[${skillIndex}]`;
-      if (!isRecord(rawSkill)) {
-        issues.push(`${label} must be an object`);
-        return;
-      }
-      for (const key of unknownKeys(rawSkill, SKILL_KEYS)) {
-        issues.push(`${label} has unknown key ${JSON.stringify(key)}`);
-      }
-
-      const selector = rawSkill.path;
-      let resolvedSelector = null;
-      if (typeof selector !== "string" || selector.length === 0 || isAbsolute(selector) || windowsAbsolute(selector)) {
-        issues.push(`${label}.path must be a non-empty relative path`);
-      } else if (selector.includes("\0")) {
-        issues.push(`${label}.path must not contain NUL`);
-      } else {
-        resolvedSelector = normalize(resolve(directory, selector));
-        if (selectors.has(resolvedSelector)) {
-          issues.push(`${label}.path duplicates ${selectors.get(resolvedSelector)}`);
-        } else {
-          selectors.set(resolvedSelector, `${label}.path`);
-        }
-      }
-
-      if (!Array.isArray(rawSkill.exceptions)) {
-        issues.push(`${label}.exceptions must be an array`);
-      }
-      const exceptions = [];
-      const exceptionKeys = new Map();
-      if (Array.isArray(rawSkill.exceptions)) {
-        rawSkill.exceptions.forEach((rawException, exceptionIndex) => {
-          const exception = validateException(rawException, skillIndex, exceptionIndex, issues);
-          if (!exception) return;
-          if (typeof exception.rule === "string" && typeof exception.path === "string") {
-            const key = `${exception.rule}\u0000${exceptionPathKey(exception.path)}`;
-            if (exceptionKeys.has(key)) {
-              issues.push(
-                `skills[${skillIndex}].exceptions[${exceptionIndex}] duplicates ${exceptionKeys.get(key)}`,
-              );
-            } else {
-              exceptionKeys.set(key, `skills[${skillIndex}].exceptions[${exceptionIndex}]`);
-            }
-          }
-          exceptions.push(exception);
-        });
-      }
-
-      skills.push({ path: selector, resolvedPath: resolvedSelector, exceptions });
+      const skill = validateSkill(rawSkill, skillIndex, directory, selectors, issues);
+      if (skill) skills.push(skill);
     });
   }
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "./lib/cli-args.mjs";
 import {
   LintSkillConfigError,
   exceptionsForSkill,
@@ -27,117 +28,6 @@ Example:
   lint-skill ./skills/example --format json
 
 Each directory must be supplied explicitly and contain an exact SKILL.md file.`;
-
-function jsonWasRequested(format) {
-  return format === "json";
-}
-
-function parseArgs(argv) {
-  const errors = [];
-  const directories = [];
-  let format = "text";
-  let resourceRoot;
-  let configFile;
-  let strict = false;
-  let help = false;
-  let positionalOnly = false;
-
-  const takeValue = (index, option) => {
-    if (index + 1 >= argv.length || argv[index + 1].startsWith("-")) {
-      errors.push(`${option} requires a value`);
-      return [index, undefined];
-    }
-    return [index + 1, argv[index + 1]];
-  };
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
-    if (positionalOnly) {
-      directories.push(argument);
-      continue;
-    }
-    if (argument === "--") {
-      positionalOnly = true;
-      continue;
-    }
-    if (argument === "--help" || argument === "-h") {
-      help = true;
-      continue;
-    }
-    if (argument === "--strict") {
-      strict = true;
-      continue;
-    }
-    if (argument === "--format" || argument === "--resource-root" || argument === "--config") {
-      const [nextIndex, value] = takeValue(index, argument);
-      index = nextIndex;
-      if (value === undefined) continue;
-      if (value === "") {
-        errors.push(`${argument} requires a value`);
-        continue;
-      }
-      if (argument === "--format") {
-        if (value !== "text" && value !== "json") {
-          errors.push(`--format must be text or json, got ${JSON.stringify(value)}`);
-        } else {
-          format = value;
-        }
-      } else if (argument === "--resource-root") {
-        resourceRoot = value;
-      } else {
-        configFile = value;
-      }
-      continue;
-    }
-    if (argument.startsWith("--format=")) {
-      const value = argument.slice("--format=".length);
-      if (value !== "text" && value !== "json") {
-        errors.push(`--format must be text or json, got ${JSON.stringify(value)}`);
-      } else {
-        format = value;
-      }
-      continue;
-    }
-    if (argument.startsWith("--resource-root=")) {
-      resourceRoot = argument.slice("--resource-root=".length);
-      if (!resourceRoot) errors.push("--resource-root requires a value");
-      continue;
-    }
-    if (argument.startsWith("--config=")) {
-      configFile = argument.slice("--config=".length);
-      if (!configFile) errors.push("--config requires a value");
-      continue;
-    }
-    if (argument.startsWith("-")) {
-      errors.push(`unknown option: ${argument}`);
-      continue;
-    }
-    directories.push(argument);
-  }
-
-  const uniqueDirectories = [];
-  const seenDirectories = new Set();
-  for (const directory of directories) {
-    const absolute = normalize(resolve(process.cwd(), directory));
-    if (!seenDirectories.has(absolute)) {
-      seenDirectories.add(absolute);
-      uniqueDirectories.push(absolute);
-    }
-  }
-  if (!help && uniqueDirectories.length === 0) {
-    errors.push("at least one skill directory is required");
-  }
-
-  return {
-    configFile,
-    directories: uniqueDirectories,
-    errors,
-    format,
-    help,
-    resourceRoot: resourceRoot === undefined ? undefined : normalize(resolve(process.cwd(), resourceRoot)),
-    strict,
-  };
-}
 
 function isWithin(root, child) {
   const distance = relative(root, child);
@@ -280,24 +170,7 @@ function exitStatus(envelope, strict) {
   return 0;
 }
 
-async function execute(argv) {
-  const parsed = parseArgs(argv);
-  if (parsed.help) {
-    return { status: 0, stdout: `${USAGE}\n`, stderr: "" };
-  }
-
-  if (parsed.errors.length > 0) {
-    const envelope = emptyEnvelope(parsed.errors);
-    if (jsonWasRequested(parsed.format)) {
-      return { status: 2, stdout: renderJson(envelope), stderr: "" };
-    }
-    return {
-      status: 2,
-      stdout: "",
-      stderr: `${parsed.errors.map((error) => `lint-skill: ${error}`).join("\n")}\n${USAGE}\n`,
-    };
-  }
-
+function inspectInputs(parsed) {
   const inspectedSkills = parsed.directories.map((directory) => ({
     directory,
     inspected: inspectDirectory(directory, "skill root"),
@@ -332,18 +205,28 @@ async function execute(argv) {
       errors.push(...configErrors);
     }
   }
+  return { inspectedSkills, config, errors };
+}
 
-  if (errors.length > 0) {
-    const envelope = emptyEnvelope(errors);
-    if (jsonWasRequested(parsed.format)) {
-      return { status: 2, stdout: renderJson(envelope), stderr: "" };
-    }
-    return {
-      status: 2,
-      stdout: "",
-      stderr: `${errors.map((error) => `lint-skill: ${error}`).join("\n")}\n`,
-    };
+function invocationFailure(errors, format, showUsage = false) {
+  const envelope = emptyEnvelope(errors);
+  if (format === "json") {
+    return { status: 2, stdout: renderJson(envelope), stderr: "" };
   }
+  const messages = errors.map((error) => `lint-skill: ${error}`).join("\n");
+  return { status: 2, stdout: "", stderr: `${messages}\n${showUsage ? `${USAGE}\n` : ""}` };
+}
+
+async function execute(argv) {
+  const parsed = parseArgs(argv);
+  if (parsed.help) {
+    return { status: 0, stdout: `${USAGE}\n`, stderr: "" };
+  }
+
+  if (parsed.errors.length > 0) return invocationFailure(parsed.errors, parsed.format, true);
+
+  const { inspectedSkills, config, errors } = inspectInputs(parsed);
+  if (errors.length > 0) return invocationFailure(errors, parsed.format);
 
   let lintSkill;
   try {
@@ -351,11 +234,7 @@ async function execute(argv) {
     lintSkill = core.lintSkill;
     if (typeof lintSkill !== "function") throw new Error("./lib/lint-skill.mjs does not export lintSkill");
   } catch (error) {
-    const envelope = emptyEnvelope([`unable to load linter: ${error.message}`]);
-    if (jsonWasRequested(parsed.format)) {
-      return { status: 2, stdout: renderJson(envelope), stderr: "" };
-    }
-    return { status: 2, stdout: "", stderr: `lint-skill: ${envelope.errors[0]}\n` };
+    return invocationFailure([`unable to load linter: ${error.message}`], parsed.format);
   }
 
   const results = [];
