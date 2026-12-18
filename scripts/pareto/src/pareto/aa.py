@@ -152,7 +152,8 @@ def retrieve_snapshot(
     manifest = _Manifest(out, stamp, methodology_version)
     sequence = PageSequence(methodology_version)
     try:
-        for number in range(1, MAX_PAGES + 1):
+        number = 1
+        while number <= (sequence.total_pages or MAX_PAGES):
             url = f"{ENDPOINT}?page={number}"
             item = manifest.start_page(number, url, clock())
             response = transport(
@@ -161,16 +162,17 @@ def retrieve_snapshot(
             page = _archive_page(out, number, url, response, item)
             sequence.append(page, number)
             manifest.record_page(page)
-            if not page.pagination.has_more:
-                break
-        snapshot = Snapshot(
-            schemaVersion=1,
-            complete=True,
-            retrievedAt=stamp,
-            tier=page.tier,
-            intelligenceIndexVersion=page.intelligence_index_version,
-            methodologyVersion=methodology_version,
-            data=sequence.rows,
+            number += 1
+        snapshot = Snapshot.model_validate(
+            {
+                "schemaVersion": 1,
+                "complete": True,
+                "retrievedAt": stamp,
+                "tier": sequence.tier,
+                "intelligenceIndexVersion": sequence.intelligence_index_version,
+                "methodologyVersion": methodology_version,
+                "data": sequence.rows,
+            }
         )
         write_private(
             out / "models.json", (snapshot.model_dump_json(indent=2) + "\n").encode()

@@ -386,3 +386,34 @@ def test_snapshot_validation_rejects_duplicates_and_patch_mismatch(
     value["methodologyVersion"] = "v5.0.1"
     with pytest.raises(ValidationError):
         Snapshot.model_validate(value)
+
+
+def test_page_limit_bounds_only_the_first_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("pareto.aa.MAX_PAGES", 2)
+    out = tmp_path / "snapshot"
+    three: dict[str, JsonValue] = {"total_pages": 3, "has_more": True}
+    bodies = [
+        payload(1, [row("a"), row("b")], pagination=three),
+        payload(2, [row("c"), row("d")], pagination=three),
+        payload(3, [row("e")], pagination={"total_pages": 3, "has_more": False}),
+    ]
+    transport = QueueTransport([response(i, raw) for i, raw in enumerate(bodies, 1)])
+    result = retrieve_snapshot(out, "SECRET_KEY", transport=transport, clock=clock)
+    assert [item["id"] for item in result.data] == ["a", "b", "c", "d", "e"]
+    assert len(transport.calls) == 3
+    assert read_manifest(out)["complete"] is True
+
+
+def test_zero_page_limit_fails_closed_with_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("pareto.aa.MAX_PAGES", 0)
+    out = tmp_path / "snapshot"
+    transport = QueueTransport([])
+    with pytest.raises(SnapshotFailure):
+        retrieve_snapshot(out, "SECRET_KEY", transport=transport, clock=clock)
+    assert transport.calls == []
+    assert read_manifest(out)["complete"] is False
+    assert not (out / "models.json").exists()

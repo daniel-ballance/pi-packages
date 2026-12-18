@@ -116,6 +116,18 @@ class PageSequence:
         self._slugs: set[str] = set()
         self._previous: Page | None = None
 
+    @property
+    def total_pages(self) -> int | None:
+        return self._previous.pagination.total_pages if self._previous else None
+
+    @property
+    def tier(self) -> Literal["free", "pro", "commercial"] | None:
+        return self._previous.tier if self._previous else None
+
+    @property
+    def intelligence_index_version(self) -> float | None:
+        return self._previous.intelligence_index_version if self._previous else None
+
     def append(self, page: Page, number: int) -> None:
         validate_methodology(self.methodology_version, page.intelligence_index_version)
         pagination = page.pagination
