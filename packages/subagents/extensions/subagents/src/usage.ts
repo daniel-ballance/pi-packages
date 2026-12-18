@@ -1,3 +1,6 @@
+import type { AgentRecord } from "./agent-registry.js";
+import type { RpcChild } from "./rpc.js";
+
 function nonNegative(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
@@ -99,4 +102,76 @@ export function summarizeAgents(records: readonly { status: string; pid?: number
     missingCost: records.filter(r => reportedCost(r.usage) === undefined).length,
     unreadReports: records.reduce((sum, r) => sum + (r.unread ?? 0), 0),
   };
+}
+
+export interface ChildUsageReport {
+  childId: string;
+  childName: string;
+  provider: string;
+  model: string;
+  usage: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    totalTokens: number;
+    cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+  };
+}
+
+export class ChildUsage {
+  private reportedUsageKeys = new Set<string>();
+  private usageRevision = new Map<string, number>();
+
+  constructor(
+    private readonly children: ReadonlyMap<string, RpcChild>,
+    private readonly current: () => boolean,
+    private readonly changed: () => void,
+    private readonly onUsage?: (report: ChildUsageReport) => void,
+  ) {}
+
+  /** Accounting errors must never disrupt child event processing. */
+  report(record: AgentRecord, provider: unknown, model: unknown, usage: unknown, sourceKey: string) {
+    if (!this.onUsage || typeof provider !== "string" || !provider || typeof model !== "string" || !model) return;
+    const u = recordOf(usage);
+    if (!u) return;
+    const input = typeof u.input === "number" && Number.isFinite(u.input) ? u.input : 0;
+    const output = typeof u.output === "number" && Number.isFinite(u.output) ? u.output : 0;
+    const cacheRead = typeof u.cacheRead === "number" && Number.isFinite(u.cacheRead) ? u.cacheRead : 0;
+    const cacheWrite = typeof u.cacheWrite === "number" && Number.isFinite(u.cacheWrite) ? u.cacheWrite : 0;
+    const totalTokens = typeof u.totalTokens === "number" && Number.isFinite(u.totalTokens)
+      ? u.totalTokens : input + output + cacheRead + cacheWrite;
+    const rawCost = recordOf(u.cost) ?? {};
+    const cost = {
+      input: typeof rawCost.input === "number" && Number.isFinite(rawCost.input) ? rawCost.input : 0,
+      output: typeof rawCost.output === "number" && Number.isFinite(rawCost.output) ? rawCost.output : 0,
+      cacheRead: typeof rawCost.cacheRead === "number" && Number.isFinite(rawCost.cacheRead) ? rawCost.cacheRead : 0,
+      cacheWrite: typeof rawCost.cacheWrite === "number" && Number.isFinite(rawCost.cacheWrite) ? rawCost.cacheWrite : 0,
+      total: typeof rawCost.total === "number" && Number.isFinite(rawCost.total) ? rawCost.total : 0,
+    };
+    if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && cost.total === 0) return;
+    const key = `${record.id}:${sourceKey}`;
+    if (this.reportedUsageKeys.has(key)) return;
+    this.reportedUsageKeys.add(key);
+    try {
+      this.onUsage({
+        childId: record.id, childName: record.name, provider, model,
+        usage: { input, output, cacheRead, cacheWrite, totalTokens, cost },
+      });
+    } catch {}
+  }
+
+  /** Keep the last known cumulative snapshot when a refresh fails. */
+  async refresh(record: AgentRecord, timeout = 1000) {
+    const child = this.children.get(record.id);
+    if (!child) return;
+    const revision = (this.usageRevision.get(record.id) ?? 0) + 1;
+    this.usageRevision.set(record.id, revision);
+    try {
+      const stats = await child.request({ type: "get_session_stats" }, timeout);
+      if (!this.current() || this.children.get(record.id) !== child || this.usageRevision.get(record.id) !== revision) return;
+      record.usage = retainFooterExtras(record.usage, stats);
+      this.changed();
+    } catch {}
+  }
 }

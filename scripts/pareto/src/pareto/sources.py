@@ -10,7 +10,15 @@ from urllib.parse import urljoin, urlsplit
 from pydantic import Field, field_validator
 
 from pareto.boundaries import BoundaryModel
-from pareto.evidence import MAX_BYTES, Transport, digest, https_get, now, write_private
+from pareto.evidence import (
+    MAX_BYTES,
+    Response,
+    Transport,
+    digest,
+    https_get,
+    now,
+    write_private,
+)
 
 HOSTS = {"artificialanalysis.ai"}
 REDIRECTS = {301, 302, 303, 307, 308}
@@ -77,6 +85,43 @@ class ReadableText(HTMLParser):
             self.parts.append(data.strip())
 
 
+def _archive_source(
+    response: Response, directory: Path, stem: str, requested: str, stamp: str
+) -> SourceEntry:
+    """Save the original bytes before extracting the readable text."""
+    if len(response.body) > MAX_BYTES:
+        raise ValueError("Response too large")
+    headers = Message()
+    headers["content-type"] = response.headers.get("content-type", "")
+    content_type = headers.get_content_type()
+    if content_type not in {"text/html", "text/plain", "application/json"}:
+        raise ValueError("Unsupported content type")
+    text = response.body.decode(headers.get_content_charset() or "utf-8", "replace")
+    extension = {
+        "text/html": "html",
+        "application/json": "json",
+        "text/plain": "source.txt",
+    }[content_type]
+    raw_name = f"{stem}.{extension}"
+    write_private(directory / raw_name, response.body)
+    if content_type == "text/html":
+        parser = ReadableText()
+        parser.feed(text)
+        text = "\n".join(parser.parts)
+    text_name = f"{stem}.txt"
+    write_private(directory / text_name, text.encode())
+    return SourceEntry(
+        requestedUrl=requested,
+        retrievedAt=stamp,
+        finalUrl=response.url,
+        status=response.status,
+        contentType=content_type,
+        sha256=digest(response.body),
+        rawFile=raw_name,
+        textFile=text_name,
+    )
+
+
 def snapshot_source(
     url: str,
     directory: Path,
@@ -85,8 +130,10 @@ def snapshot_source(
     transport: Transport = https_get,
     clock: Callable[[], str] = now,
 ) -> SourceEntry:
-    """Archive one source, recording blocked/error status without retrying."""
-    # Reject credential-bearing requests before constructing serializable provenance.
+    """Archive one source, recording blocked/error status without retrying.
+
+    Reject credential-bearing requests before constructing serializable provenance.
+    """
     SourceURL(url=url)
     requested = url
     stamp = clock()
@@ -119,37 +166,7 @@ def snapshot_source(
                 status=status,
                 error="HTTP failure; no retry or access-control bypass attempted",
             )
-        if len(response.body) > MAX_BYTES:
-            raise ValueError("Response too large")
-        headers = Message()
-        headers["content-type"] = response.headers.get("content-type", "")
-        content_type = headers.get_content_type()
-        if content_type not in {"text/html", "text/plain", "application/json"}:
-            raise ValueError("Unsupported content type")
-        text = response.body.decode(headers.get_content_charset() or "utf-8", "replace")
-        extension = {
-            "text/html": "html",
-            "application/json": "json",
-            "text/plain": "source.txt",
-        }[content_type]
-        raw_name = f"{stem}.{extension}"
-        write_private(directory / raw_name, response.body)
-        if content_type == "text/html":
-            parser = ReadableText()
-            parser.feed(text)
-            text = "\n".join(parser.parts)
-        text_name = f"{stem}.txt"
-        write_private(directory / text_name, text.encode())
-        return SourceEntry(
-            requestedUrl=requested,
-            retrievedAt=stamp,
-            finalUrl=response.url,
-            status=status,
-            contentType=content_type,
-            sha256=digest(response.body),
-            rawFile=raw_name,
-            textFile=text_name,
-        )
+        return _archive_source(response, directory, stem, requested, stamp)
     except OSError, HTTPException, ValueError, LookupError:
         return SourceEntry(
             requestedUrl=requested,

@@ -98,7 +98,7 @@ class SafeParser(argparse.ArgumentParser):
         self.exit(2, "Pareto arguments invalid; use --help. Details withheld.\n")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> SafeParser:
     parser = SafeParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     aa_parser = commands.add_parser(
@@ -132,7 +132,11 @@ def main(argv: list[str] | None = None) -> int:
         analysis_parser.add_argument(f"--{name}", required=True, type=Path)
     for name in ("policy", "previous"):
         analysis_parser.add_argument(f"--{name}", type=Path)
-    namespace = vars(parser.parse_args(argv))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    namespace = vars(_parser().parse_args(argv))
     command = namespace.pop("command")
     try:
         if command == "aa":

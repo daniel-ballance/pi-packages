@@ -58,9 +58,10 @@ export class RuntimeTransport implements Transport {
   }
 
   async send(message: JSONRPCMessage): Promise<void> {
-    if (!this.child || this.closed) throw new Error('Computer Use transport is disconnected.');
+    const child = this.child;
+    if (!child || this.closed) throw new Error('Computer Use transport is disconnected.');
     await new Promise<void>((resolve, reject) => {
-      this.child!.stdin.write(serializeMessage(message), error => error ? reject(error) : resolve());
+      child.stdin.write(serializeMessage(message), error => error ? reject(error) : resolve());
     });
   }
 

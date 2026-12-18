@@ -136,14 +136,55 @@ function command(theme: Theme, action: string, thing?: string): string {
   return theme.fg("toolTitle", theme.bold(thing ? `${thing} • ${action}` : action));
 }
 
-/** Call row only. Result dashboards stay as they are. */
-function formatCall(action: Action, data: Data, theme: Theme, complete: boolean, names?: NameLookup): string {
+function callStyle(theme: Theme) {
   const accent = (value: string) => value ? " " + theme.fg("accent", clip(value)) : "";
   const output = (value: string) => value ? " " + theme.fg("toolOutput", clip(value)) : "";
   const muted = (value: string) => theme.fg("muted", ` (${value})`);
   const pending = " " + theme.fg("toolOutput", "...");
   const invalid = " " + theme.fg("error", "[invalid arg]");
   const bad = (value: unknown) => value != null && typeof value !== "string";
+  return { accent, output, muted, pending, invalid, bad };
+}
+
+type CallStyle = ReturnType<typeof callStyle>;
+
+function spawnCall(data: Data, theme: Theme, complete: boolean, style: CallStyle) {
+  const { accent, output, pending, invalid, bad } = style;
+  if (bad(data.name)) return command(theme, "spawn") + invalid;
+  const name = inline(data.name).toLowerCase();
+  let text = command(theme, "spawn", name || undefined);
+  if (!name && !complete) text += pending;
+  if (bad(data.task)) text += invalid;
+  else {
+    const task = inline(data.task);
+    if (task) text += accent(task);
+    else if (name && !complete) text += pending;
+  }
+  const model = inline(data.model);
+  if (model) text += output(`${model}${data.thinking ? `:${inline(data.thinking)}` : ""}`);
+  return text;
+}
+
+function waitCall(data: Data, theme: Theme, complete: boolean, style: CallStyle, names?: NameLookup) {
+  const { accent, output, pending, invalid, bad } = style;
+  const ids = array(data.ids);
+  if (ids.some(bad)) return command(theme, "wait") + invalid;
+  const labels = ids.map(id => named(id, names)).filter(Boolean);
+  const mode = inline(data.mode);
+  const timeout = count(data.timeoutSeconds);
+  const tail = (mode && mode !== DEFAULT_WAIT_MODE ? output(mode) : "") +
+    (timeout !== undefined ? output(`${timeout}s`) : complete ? output("until news") : "");
+  if (labels.length === 1) return command(theme, "wait", labels[0]) + tail;
+  let text = command(theme, "wait");
+  for (const label of labels) text += accent(label);
+  if (!labels.length && !mode && timeout === undefined && !complete) text += pending;
+  return text + tail;
+}
+
+/** Call row only. Result dashboards stay as they are. */
+function formatCall(action: Action, data: Data, theme: Theme, complete: boolean, names?: NameLookup): string {
+  const style = callStyle(theme);
+  const { accent, output, muted, pending, invalid, bad } = style;
   const childCall = (verb: string, key: string, messageKey?: string) => {
     if (bad(data[key])) return command(theme, verb) + invalid;
     const id = named(data[key], names);
@@ -164,21 +205,8 @@ function formatCall(action: Action, data: Data, theme: Theme, complete: boolean,
       return command(theme, "catalog");
     case "list":
       return command(theme, "list") + (data.includeRejected === true ? output("rejected") : "");
-    case "spawn": {
-      if (bad(data.name)) return command(theme, "spawn") + invalid;
-      const name = inline(data.name).toLowerCase();
-      let text = command(theme, "spawn", name || undefined);
-      if (!name && !complete) text += pending;
-      if (bad(data.task)) text += invalid;
-      else {
-        const task = inline(data.task);
-        if (task) text += accent(task);
-        else if (name && !complete) text += pending;
-      }
-      const model = inline(data.model);
-      if (model) text += output(`${model}${data.thinking ? `:${inline(data.thinking)}` : ""}`);
-      return text;
-    }
+    case "spawn":
+      return spawnCall(data, theme, complete, style);
     case "send": {
       let text = childCall("send", "id", "message");
       if (typeof data.behavior === "string" && data.behavior) text += muted(words(data.behavior));
@@ -206,20 +234,8 @@ function formatCall(action: Action, data: Data, theme: Theme, complete: boolean,
       else if (!complete) text += pending;
       return text;
     }
-    case "wait": {
-      const ids = array(data.ids);
-      if (ids.some(id => id != null && typeof id !== "string")) return command(theme, "wait") + invalid;
-      const labels = ids.map(id => named(id, names)).filter(Boolean);
-      const mode = inline(data.mode);
-      const timeout = count(data.timeoutSeconds);
-      const tail = (mode && mode !== DEFAULT_WAIT_MODE ? output(mode) : "") +
-        (timeout !== undefined ? output(`${timeout}s`) : complete ? output("until news") : "");
-      if (labels.length === 1) return command(theme, "wait", labels[0]) + tail;
-      let text = command(theme, "wait");
-      for (const label of labels) text += accent(label);
-      if (!labels.length && !mode && timeout === undefined && !complete) text += pending;
-      return text + tail;
-    }
+    case "wait":
+      return waitCall(data, theme, complete, style, names);
   }
 }
 

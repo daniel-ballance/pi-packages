@@ -34,6 +34,23 @@ function companion(path: string): boolean {
   }
 }
 
+function hasBundledRuntime(chatgptApp: string): boolean {
+  const resources = join(chatgptApp, 'Contents/Resources');
+  const runtime = join(resources, 'cua_node');
+  const modules = join(runtime, 'lib/node_modules');
+  const executables = [
+    join(runtime, 'bin/node'),
+    join(runtime, 'bin/node_repl'),
+    join(resources, 'codex-cli/bin/codex'),
+  ];
+  const files = [
+    join(modules, '@oai/cua-repl/bin/cua-repl.mjs'),
+    join(modules, '@oai/sky/package.json'),
+    join(modules, '@oai/cua/package.json'),
+  ];
+  return executables.every(path => file(path, true)) && files.every(path => file(path));
+}
+
 /** Both transports use only the original bundled runtime and computer surface. */
 function bundledLaunch(chatgptApp: string): Launch {
   const resources = posix.join(chatgptApp, 'Contents/Resources');
@@ -86,22 +103,10 @@ function remoteInstallation(env: NodeJS.ProcessEnv, destination: string): Instal
   };
 }
 
-/** Detection never connects, starts processes, or installs apps. SSH is opt-in. */
-export function detectInstallation(options: {
-  platform?: string;
-  home?: string;
-  applications?: string;
-  env?: NodeJS.ProcessEnv;
-} = {}): Installation {
-  const env = options.env ?? process.env;
-  if (env.PI_COMPUTER_USE_SSH !== undefined) return remoteInstallation(env, env.PI_COMPUTER_USE_SSH);
-  if ((options.platform ?? process.platform) !== 'darwin') {
-    return { available: false, reason: 'Computer Use is inactive: this package requires macOS.' };
-  }
-  const home = options.home ?? homedir();
-  const applications = options.applications ?? '/Applications';
+function localInstallation(env: NodeJS.ProcessEnv, home: string, applications: string): Installation {
   for (const key of ['PI_COMPUTER_USE_CHATGPT_APP', 'PI_COMPUTER_USE_COMPANION_APP', 'CODEX_HOME']) {
-    if (env[key] !== undefined && !isAbsolute(env[key]!)) {
+    const path = env[key];
+    if (path !== undefined && !isAbsolute(path)) {
       return { available: false, reason: `Computer Use is inactive: ${key} must be an absolute path.` };
     }
   }
@@ -131,24 +136,31 @@ export function detectInstallation(options: {
         join(applications, 'Codex.app'),
         join(home, 'Applications/Codex.app'),
       ];
-  for (const chatgptApp of apps) {
-    const resources = join(chatgptApp, 'Contents/Resources');
-    const runtime = join(resources, 'cua_node');
-    const modules = join(runtime, 'lib/node_modules');
-    const node = join(runtime, 'bin/node');
-    const repl = join(runtime, 'bin/node_repl');
-    const cli = join(resources, 'codex-cli/bin/codex');
-    const launcher = join(modules, '@oai/cua-repl/bin/cua-repl.mjs');
-    if (![node, repl, cli].every(path => file(path, true)) ||
-        ![launcher, join(modules, '@oai/sky/package.json'), join(modules, '@oai/cua/package.json')].every(path => file(path))) continue;
-    const launch = bundledLaunch(chatgptApp);
+  const chatgptApp = apps.find(hasBundledRuntime);
+  if (!chatgptApp) {
     return {
-      available: true, mode: 'local', chatgptApp, companionApp,
-      launch: { ...launch, env: { ...launch.env, SKY_CUA_SERVICE_PATH: companionApp, CODEX_HOME: codexHome } },
+      available: false,
+      reason: 'Computer Use is inactive: ChatGPT\'s bundled computer-use runtime is missing or incomplete. Install or update ChatGPT, then /reload Pi.',
     };
   }
+  const launch = bundledLaunch(chatgptApp);
   return {
-    available: false,
-    reason: 'Computer Use is inactive: ChatGPT\'s bundled computer-use runtime is missing or incomplete. Install or update ChatGPT, then /reload Pi.',
+    available: true, mode: 'local', chatgptApp, companionApp,
+    launch: { ...launch, env: { ...launch.env, SKY_CUA_SERVICE_PATH: companionApp, CODEX_HOME: codexHome } },
   };
+}
+
+/** Detection never connects, starts processes, or installs apps. SSH is opt-in. */
+export function detectInstallation(options: {
+  platform?: string;
+  home?: string;
+  applications?: string;
+  env?: NodeJS.ProcessEnv;
+} = {}): Installation {
+  const env = options.env ?? process.env;
+  if (env.PI_COMPUTER_USE_SSH !== undefined) return remoteInstallation(env, env.PI_COMPUTER_USE_SSH);
+  if ((options.platform ?? process.platform) !== 'darwin') {
+    return { available: false, reason: 'Computer Use is inactive: this package requires macOS.' };
+  }
+  return localInstallation(env, options.home ?? homedir(), options.applications ?? '/Applications');
 }
