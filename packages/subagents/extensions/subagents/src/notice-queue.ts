@@ -1,4 +1,4 @@
-import type { AgentRecord } from "./manager.js";
+import type { AgentRecord } from "./agent-registry.js";
 import { reportPage, type ReadArgs } from "./read-page.js";
 
 export interface Notice { id: string; name: string; kind: string; text: string; cursor: number; key: string; requestId?: string; assignmentId?: string; fullLength?: number; readFull?: ReadArgs }

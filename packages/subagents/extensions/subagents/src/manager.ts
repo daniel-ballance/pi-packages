@@ -10,7 +10,7 @@ import type { Notice } from "./report-inbox.js";
 import { RpcChild, type Packet } from "./rpc.js";
 import { ChildUsage, type ChildUsageReport } from "./usage.js";
 
-export type { AgentRecord, Assignment, InputDisposition, ResultReview, SpawnOptions, Status } from "./agent-registry.js";
+export type { AgentRecord, Assignment, InputDisposition, PendingDialog, ResultReview, SpawnOptions, Status } from "./agent-registry.js";
 export { defaultPiInvocation } from "./child-launch.js";
 export { isCancellationError } from "./child-runs.js";
 export type { ChildUsageReport } from "./usage.js";

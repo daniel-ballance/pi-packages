@@ -25,7 +25,7 @@ export interface SpawnOptions {
 
 export interface Assignment { id: string; task: string; status: "running" | "completed" | "failed" | "cancelled"; at: string; finishedAt?: string; resultCursor?: number }
 export interface ResultReview { assignmentId: string; status: "unreviewed" | "reviewed"; at?: string }
-interface PendingDialog {
+export interface PendingDialog {
   id: string;
   method: string;
   title?: string;

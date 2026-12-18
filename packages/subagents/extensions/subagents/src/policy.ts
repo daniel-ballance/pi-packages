@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { SpawnOptions } from "./manager.js";
+import type { SpawnOptions } from "./agent-registry.js";
 import { allows, reportedLimit, type ChildLimit } from "./child-limit.js";
 import {
   DEFAULT_POLICY, LOADED, parsePolicy, resolveLoaded, splitModel,

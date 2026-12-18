@@ -54,6 +54,8 @@ process.stdin.on('data', chunk => {
         respond(cmd, { disposition: 'handled' });
         if (cmd.message === 'IDLE USAGE') setTimeout(() => {
           extraCost += 0.25;
+          // A primitive entry must be ignored, not crash the packet handler.
+          emit({ type: 'entry_appended', entry: 'not-an-entry' });
           emit({ type: 'entry_appended', entry: { type: 'usage', usage: { cost: { total: 0.25 } } } });
         }, 30);
         continue;

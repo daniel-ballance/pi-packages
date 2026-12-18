@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { AgentRecord } from "./manager.js";
+import type { AgentRecord } from "./agent-registry.js";
 import { NoticeQueue } from "./notice-queue.js";
 export type { Notice } from "./notice-queue.js";
 import { fitUpdateRead, reportPage, REPORT_KINDS, updateWindow, type ReadArgs } from "./read-page.js";

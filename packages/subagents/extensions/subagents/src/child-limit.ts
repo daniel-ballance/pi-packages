@@ -1,4 +1,4 @@
-const capBrand = Symbol("positive child limit");
+declare const capBrand: unique symbol;
 
 type Cap = number & { readonly [capBrand]: true };
 

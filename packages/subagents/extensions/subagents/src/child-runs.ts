@@ -149,7 +149,7 @@ export class ChildRuns {
   }
 
   private entryAppended(record: AgentRecord, { entry }: Extract<Packet, { type: "entry_appended" }>, delivery: InputDelivery) {
-    if (entry && "customType" in entry && entry.customType === "child-policy-check" && "data" in entry) {
+    if (entry && typeof entry === "object" && "customType" in entry && entry.customType === "child-policy-check" && "data" in entry) {
       const verified = verifiedTools(entry.data);
       if (verified) delivery.verified = verified;
     }
