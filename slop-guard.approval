@@ -1,0 +1,17 @@
+# Written by `slop-guard approve`. An owner records approval here; do not edit by hand.
+
+[python]
+digest = "sha256:bde03d058e82f535f5cf40478764fdcd2b1422a3e73e1aa9a586eed68190fe34"
+paths = [
+    ".github/workflows/ci.yml",
+    "scripts/slop-guard.sh",
+    "slop-guard.toml",
+]
+
+[ts]
+digest = "sha256:bde03d058e82f535f5cf40478764fdcd2b1422a3e73e1aa9a586eed68190fe34"
+paths = [
+    ".github/workflows/ci.yml",
+    "scripts/slop-guard.sh",
+    "slop-guard.toml",
+]
