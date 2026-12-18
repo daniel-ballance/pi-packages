@@ -1,3 +1,4 @@
+// @ts-check
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyChanges, planManifest, targetSpec } from "./update-dependencies.mjs";

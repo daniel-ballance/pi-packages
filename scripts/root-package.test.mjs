@@ -1,3 +1,4 @@
+// @ts-check
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -10,10 +11,12 @@ const script = fileURLToPath(new URL("root-package.mjs", import.meta.url));
 
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "root-package-")));
+  /** @param {string} path @param {unknown} value */
   const put = (path, value) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), `${JSON.stringify(value, null, 2)}\n`);
   };
+  /** @param {string} path @returns {import("./root-package.mjs").Manifest} */
   const read = path => JSON.parse(readFileSync(join(root, path), "utf8"));
   cpSync(script, join(root, "scripts/root-package.mjs"));
   put("package.json", {
@@ -30,6 +33,7 @@ function fixture() {
     },
   });
   put("packages/b/nested/package.json", { name: "nested", pi: { extensions: ["./extensions/nested/index.ts"] } });
+  /** @param {...string} args */
   const run = (...args) => spawnSync(process.execPath, [join(root, "scripts/root-package.mjs"), ...args], { encoding: "utf8" });
   return { root, put, read, run, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -55,6 +59,7 @@ test("--check fails without writing when a member manifest changed and the root 
     assert.equal(f.run().status, 0);
     assert.equal(f.run("--check").status, 0);
     const member = f.read("packages/a/package.json");
+    assert.ok(member.pi?.extensions);
     f.put("packages/a/package.json", { ...member, pi: { ...member.pi, extensions: [...member.pi.extensions, "./extensions/second/index.ts"] } });
     const before = readFileSync(join(f.root, "package.json"), "utf8");
     const stale = f.run("--check");
@@ -91,6 +96,7 @@ test("a member that is not a workspace, has no pi block, or uses another entry f
 
 test("the default install loads the seven core packages with providers first", () => {
   const repository = fileURLToPath(new URL("..", import.meta.url));
+  /** @param {string} path @returns {{ piBundle?: string[], packages?: string[] }} */
   const json = path => JSON.parse(readFileSync(join(repository, path), "utf8"));
   assert.deepEqual(json("package.json").piBundle, [
     "packages/claude-subscription",

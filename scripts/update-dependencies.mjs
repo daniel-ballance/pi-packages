@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Moves every registry dependency to ^<npm "latest"> and regenerates the npm, pnpm and child locks.
 // --check reports what would change and exits 1 when anything is behind, writing nothing.
 import { execFileSync } from "node:child_process";
@@ -24,10 +25,13 @@ export function targetSpec(spec, latest) {
   return `^${latest}`;
 }
 
-/** @typedef {{ section: string, name: string, from: string, to: string }} Change */
+/**
+ * @typedef {(typeof SECTIONS)[number]} Section
+ * @typedef {{ section: Section, name: string, from: string, to: string }} Change
+ */
 
 /**
- * @param {Record<string, unknown>} manifest
+ * @param {Record<string, unknown> & Partial<Record<Section, Record<string, string>>>} manifest
  * @param {(name: string) => string} latestOf
  * @returns {Change[]}
  */
@@ -35,11 +39,11 @@ export function planManifest(manifest, latestOf) {
   /** @type {Change[]} */
   const changes = [];
   for (const section of SECTIONS) {
-    const deps = /** @type {Record<string, string> | undefined} */ (manifest[section]);
+    const deps = manifest[section];
     for (const [name, from] of Object.entries(deps ?? {})) {
       if (!REGISTRY_RANGE.test(from)) continue;
-      const to = /** @type {string} */ (targetSpec(from, latestOf(name)));
-      if (to !== from) changes.push({ section, name, from, to });
+      const to = targetSpec(from, latestOf(name));
+      if (to !== undefined && to !== from) changes.push({ section, name, from, to });
     }
   }
   return changes;

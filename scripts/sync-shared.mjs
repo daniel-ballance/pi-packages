@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Copy shared modules into the packages that use them.
 //
 //   node scripts/sync-shared.mjs          write every copy listed in shared/copies.json
@@ -18,6 +19,7 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
 }
 const check = args[0] === "--check";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** @type {Record<string, string[]>} */
 const copies = JSON.parse(readFileSync(join(root, "shared/copies.json"), "utf8"));
 
 const problems = [];

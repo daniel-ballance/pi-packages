@@ -32,6 +32,9 @@ printf '%s\n' '== repository configuration =='
 node scripts/check-json.mjs
 node scripts/root-package.mjs --check
 
+printf '\n%s\n' '== script types =='
+./node_modules/.bin/tsc -p scripts/tsconfig.json
+
 printf '\n%s\n' '== shared modules =='
 node scripts/sync-shared.mjs --check
 printf '\n%s\n' '== repository tests =='

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -9,6 +10,9 @@ import {
   exceptionsForSkill,
   readLintSkillConfig,
 } from "./lib/config.mjs";
+import { errorMessage } from "./lib/report.mjs";
+
+/** @import { Dependency, Finding, Report } from "./lib/report.mjs" */
 
 const USAGE = `Usage: lint-skill <directory>... [options]
 
@@ -29,11 +33,13 @@ Example:
 
 Each directory must be supplied explicitly and contain an exact SKILL.md file.`;
 
+/** @param {string} root @param {string} child */
 function isWithin(root, child) {
   const distance = relative(root, child);
   return distance === "" || (distance !== ".." && !distance.startsWith(`..${sep}`) && !distance.startsWith("..\\") && !isAbsolute(distance));
 }
 
+/** @param {string} directory @param {string} label */
 function inspectDirectory(directory, label) {
   try {
     const stat = statSync(directory);
@@ -43,10 +49,15 @@ function inspectDirectory(directory, label) {
     accessSync(directory, constants.R_OK | constants.X_OK);
     return { lexical: directory, resolved: realpathSync(directory) };
   } catch (error) {
-    return { error: `unable to read ${label} ${directory}: ${error.message}` };
+    return { error: `unable to read ${label} ${directory}: ${errorMessage(error)}` };
   }
 }
 
+/**
+ * @typedef {ReturnType<typeof emptyEnvelope>} Envelope
+ * @param {string[]} [errors]
+ * @param {ReturnType<typeof normalizeReport>[]} [results]
+ */
 function emptyEnvelope(errors = [], results = []) {
   return {
     schemaVersion: 1,
@@ -57,6 +68,7 @@ function emptyEnvelope(errors = [], results = []) {
   };
 }
 
+/** @param {Report[]} results */
 function countFindings(results) {
   const counts = { error: 0, warning: 0 };
   for (const result of results) {
@@ -68,6 +80,7 @@ function countFindings(results) {
   return counts;
 }
 
+/** @param {string} left @param {string} right */
 function compareValues(left, right) {
   const leftText = String(left ?? "");
   const rightText = String(right ?? "");
@@ -76,6 +89,7 @@ function compareValues(left, right) {
   return 0;
 }
 
+/** @param {Finding[]} findings */
 function sortFindings(findings) {
   return [...findings].sort((left, right) =>
     compareValues(left.path, right.path) ||
@@ -86,6 +100,7 @@ function sortFindings(findings) {
   );
 }
 
+/** @param {Dependency[]} dependencies */
 function sortDependencies(dependencies) {
   return [...dependencies].sort((left, right) =>
     compareValues(left.from, right.from) ||
@@ -95,6 +110,11 @@ function sortDependencies(dependencies) {
   );
 }
 
+/**
+ * @param {Partial<Report>} report
+ * @param {string} directory
+ * @returns {Report & { schemaVersion: 1 }}
+ */
 function normalizeReport(report, directory) {
   return {
     schemaVersion: 1,
@@ -107,6 +127,7 @@ function normalizeReport(report, directory) {
   };
 }
 
+/** @param {string} directory @param {string} message */
 function failureReport(directory, message) {
   return normalizeReport({
     skill: directory,
@@ -121,15 +142,18 @@ function failureReport(directory, message) {
   }, directory);
 }
 
+/** @param {Envelope} envelope */
 function renderJson(envelope) {
   return `${JSON.stringify(envelope)}\n`;
 }
 
+/** @param {Finding} finding */
 function findingLocation(finding) {
   if (finding.line === undefined) return finding.path;
   return `${finding.path}:${finding.line}${finding.column === undefined ? "" : `:${finding.column}`}`;
 }
 
+/** @param {Envelope} envelope */
 function renderText(envelope) {
   const lines = [];
   for (const result of envelope.results) {
@@ -164,12 +188,14 @@ function renderText(envelope) {
   return `${lines.join("\n")}\n`;
 }
 
+/** @param {Envelope} envelope @param {boolean} strict */
 function exitStatus(envelope, strict) {
   if (!envelope.complete) return 2;
   if (envelope.counts.error > 0 || (strict && envelope.counts.warning > 0)) return 1;
   return 0;
 }
 
+/** @param {ReturnType<typeof parseArgs>} parsed */
 function inspectInputs(parsed) {
   const inspectedSkills = parsed.directories.map((directory) => ({
     directory,
@@ -183,9 +209,9 @@ function inspectInputs(parsed) {
     if (inspectedResourceRoot.error) errors.push(inspectedResourceRoot.error);
   }
 
-  if (inspectedResourceRoot && !inspectedResourceRoot.error) {
+  if (inspectedResourceRoot && inspectedResourceRoot.error === undefined) {
     for (const { directory, inspected } of inspectedSkills) {
-      if (inspected.error) continue;
+      if (inspected.error !== undefined) continue;
       if (!isWithin(inspectedResourceRoot.lexical, inspected.lexical)) {
         errors.push(`resource root does not contain skill root: ${directory}`);
       } else if (!isWithin(inspectedResourceRoot.resolved, inspected.resolved)) {
@@ -201,13 +227,18 @@ function inspectInputs(parsed) {
     } catch (error) {
       const configErrors = error instanceof LintSkillConfigError
         ? error.messages
-        : [`unable to load config: ${error.message}`];
+        : [`unable to load config: ${errorMessage(error)}`];
       errors.push(...configErrors);
     }
   }
   return { inspectedSkills, config, errors };
 }
 
+/**
+ * @param {string[]} errors
+ * @param {"text" | "json"} format
+ * @param {boolean} [showUsage]
+ */
 function invocationFailure(errors, format, showUsage = false) {
   const envelope = emptyEnvelope(errors);
   if (format === "json") {
@@ -217,6 +248,7 @@ function invocationFailure(errors, format, showUsage = false) {
   return { status: 2, stdout: "", stderr: `${messages}\n${showUsage ? `${USAGE}\n` : ""}` };
 }
 
+/** @param {string[]} argv */
 async function execute(argv) {
   const parsed = parseArgs(argv);
   if (parsed.help) {
@@ -234,7 +266,7 @@ async function execute(argv) {
     lintSkill = core.lintSkill;
     if (typeof lintSkill !== "function") throw new Error("./lib/lint-skill.mjs does not export lintSkill");
   } catch (error) {
-    return invocationFailure([`unable to load linter: ${error.message}`], parsed.format);
+    return invocationFailure([`unable to load linter: ${errorMessage(error)}`], parsed.format);
   }
 
   const results = [];
@@ -247,7 +279,7 @@ async function execute(argv) {
     try {
       results.push(normalizeReport(lintSkill(directory, options), directory));
     } catch (error) {
-      results.push(failureReport(directory, `linter failed: ${error.message}`));
+      results.push(failureReport(directory, `linter failed: ${errorMessage(error)}`));
     }
   }
 
