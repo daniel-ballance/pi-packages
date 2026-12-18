@@ -1,9 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcResponse, RpcSessionState } from "@earendil-works/pi-coding-agent";
 
 /** A negative RPC acknowledgement proves the command was not accepted. */
 export class RpcRejectedError extends Error {}
 
-export type Packet = Record<string, any>;
+export type Packet = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse | { type: "extension_error"; error?: string };
 
 /** Strict LF framing in linear time. Unicode line separators are valid JSON string content. */
 export class JsonlDecoder {
@@ -43,7 +44,7 @@ export class JsonlDecoder {
 export class RpcChild {
   readonly child: ChildProcessWithoutNullStreams;
   readonly closed: Promise<void>;
-  private pending = new Map<string, { resolve: (data: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  private pending = new Map<string, { resolve: (data: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   private sequence = 0;
   private ended = false;
   private stopping?: Promise<void>;
@@ -57,7 +58,7 @@ export class RpcChild {
     this.child = spawn(options.executable, options.args, {
       cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
-    }) as ChildProcessWithoutNullStreams;
+    });
     const fail = (error: Error) => {
       this.failure = error;
       this.rejectAll(error);
@@ -69,7 +70,7 @@ export class RpcChild {
         if (waiter) {
           clearTimeout(waiter.timer);
           this.pending.delete(packet.id);
-          if (packet.success) waiter.resolve(packet.data);
+          if (packet.success) waiter.resolve("data" in packet ? packet.data : undefined);
           else waiter.reject(new RpcRejectedError(packet.error || "RPC command failed"));
         }
       }
@@ -97,7 +98,10 @@ export class RpcChild {
     for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(error); }
     this.pending.clear();
   }
-  request(command: Packet, timeoutMs = 30000): Promise<any> {
+  request(command: { type: "get_state" }, timeoutMs?: number): Promise<RpcSessionState>;
+  request(command: RpcCommand, timeoutMs?: number): Promise<unknown>;
+  request(command: Record<string, unknown>, timeoutMs?: number): Promise<any>;
+  request(command: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> {
     if (this.ended || this.stopping || this.killing) return Promise.reject(new Error("Child is stopped or stopping"));
     const id = `request-${++this.sequence}`;
     return new Promise((resolve, reject) => {
@@ -114,7 +118,7 @@ export class RpcChild {
     });
   }
   /** UI responses have no protocol acknowledgement; this resolves only when transport accepts the write. */
-  respond(packet: Packet): Promise<void> {
+  respond(packet: Record<string, unknown>): Promise<void> {
     if (this.ended || this.stopping || this.killing) return Promise.reject(new Error("Child is stopped or stopping"));
     return new Promise((resolve, reject) => {
       this.child.stdin.write(JSON.stringify(packet) + "\n", error => error ? reject(error) : resolve());
@@ -136,7 +140,7 @@ export class RpcChild {
     if (this.killing) return this.killing;
     const failure = this.signal("SIGKILL", true);
     if (failure) return Promise.reject(failure);
-    let timer: NodeJS.Timeout;
+    let timer: NodeJS.Timeout | undefined;
     const bounded = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error(`SIGKILL sent but process close was not confirmed within ${timeoutMs}ms`)), timeoutMs);
       void this.closed.then(resolve, reject);
@@ -154,12 +158,12 @@ export class RpcChild {
     this.stopping = (async () => {
       // Pi's SIGTERM handler runs session_shutdown; bound that grace period.
       this.signal("SIGTERM");
-      let timer: NodeJS.Timeout;
+      let timer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([this.closed, new Promise<void>((resolve, reject) => {
           timer = setTimeout(() => this.kill().then(resolve, reject), 2000);
         })]);
-      } finally { clearTimeout(timer!); }
+      } finally { clearTimeout(timer); }
     })().finally(() => { this.stopping = undefined; });
     return this.stopping;
   }
