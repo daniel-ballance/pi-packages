@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "schema": "pareto-inventory-analysis-v1",
+  "schemaVersion": 2,
+  "schema": "pareto-inventory-analysis-v2",
   "sources": {
     "piVersion": "test-1",
     "inventoryCheckedAt": "2026-09-27T00:00:00Z",
@@ -30,12 +30,6 @@
     "parentOnlyModels": [
       "one/large"
     ],
-    "ladders": [
-      [
-        "one/small",
-        "one/large"
-      ]
-    ],
     "scoreTolerances": [
       0.0,
       1.0,
@@ -46,8 +40,7 @@
       0.04,
       0.08,
       1.0
-    ],
-    "realm": null
+    ]
   },
   "warnings": [
     "Name/effort mappings are reviewed hypotheses, not proof of API/subscription deployment equivalence. Unknown quota is not free capacity."
@@ -1293,76 +1286,6 @@
         "additionalCostPerPoint": 0.04,
         "pointsPerCostDoubling": 1.0,
         "relation": "tradeoff"
-      }
-    ],
-    "crossovers": [
-      {
-        "baseline": "one/small:xhigh",
-        "candidates": [
-          "one/small:max",
-          "one/large:medium",
-          "one/large:high"
-        ],
-        "missing": [],
-        "fromBaseline": [
-          {
-            "from": "one/small:xhigh",
-            "to": "one/small:max",
-            "intelligenceGain": 1.0,
-            "additionalCost": 0.04,
-            "costMultiplier": 2.0,
-            "costIncreasePercent": 100.0,
-            "additionalCostPerPoint": 0.04,
-            "pointsPerCostDoubling": 1.0,
-            "relation": "tradeoff"
-          },
-          {
-            "from": "one/small:xhigh",
-            "to": "one/large:medium",
-            "intelligenceGain": 5.0,
-            "additionalCost": 0.019999999999999997,
-            "costMultiplier": 1.5,
-            "costIncreasePercent": 50.0,
-            "additionalCostPerPoint": 0.003999999999999999,
-            "pointsPerCostDoubling": 8.547556456757274,
-            "relation": "tradeoff"
-          },
-          {
-            "from": "one/small:xhigh",
-            "to": "one/large:high",
-            "intelligenceGain": 6.0,
-            "additionalCost": 0.049999999999999996,
-            "costMultiplier": 2.25,
-            "costIncreasePercent": 125.0,
-            "additionalCostPerPoint": 0.008333333333333333,
-            "pointsPerCostDoubling": 5.128533874054364,
-            "relation": "tradeoff"
-          }
-        ],
-        "versusSameModelMax": [
-          {
-            "from": "one/small:max",
-            "to": "one/large:medium",
-            "intelligenceGain": 4.0,
-            "additionalCost": -0.020000000000000004,
-            "costMultiplier": 0.75,
-            "costIncreasePercent": -25.0,
-            "additionalCostPerPoint": null,
-            "pointsPerCostDoubling": null,
-            "relation": "destination-dominates"
-          },
-          {
-            "from": "one/small:max",
-            "to": "one/large:high",
-            "intelligenceGain": 5.0,
-            "additionalCost": 0.009999999999999995,
-            "costMultiplier": 1.125,
-            "costIncreasePercent": 12.5,
-            "additionalCostPerPoint": 0.001999999999999999,
-            "pointsPerCostDoubling": 29.42474596180859,
-            "relation": "tradeoff"
-          }
-        ]
       }
     ],
     "currentPolicy": []

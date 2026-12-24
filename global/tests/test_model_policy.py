@@ -80,6 +80,16 @@ class ModelPolicyTest(unittest.TestCase):
             following = GROUPS[GROUPS.index(name) + 1 :][:1]
             self.assertEqual(step, mains[following[0]] if following else None, model)
 
+    def test_builtin_menu_keeps_the_same_models_groups_and_roles(self):
+        readme = (REPO / "packages/subagents/README.md").read_text()
+        default_policy = json.loads(re.search(r"```json\n([\s\S]*?)\n```", readme).group(1))
+        builtin = [(model["id"].split("/", 1)[1], model["description"]) for model in default_policy["models"]]
+        menu = [
+            (model["id"].split("/", 1)[1], DESCRIPTION.match(model["description"]).group("role"))
+            for model in read("subagents.json")["models"]
+        ]
+        self.assertEqual(list(dict.fromkeys(builtin)), menu)
+
     def test_scoped_models_have_no_effort_suffix(self):
         self.assertEqual([model for model in read("settings.json")["enabledModels"] if ":" in model], [])
 

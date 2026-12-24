@@ -51,33 +51,31 @@ The highest-priority existing configuration wins, as a **whole-file replacement*
 
 No merging or upward directory search. Reload Pi to pick up configuration edits. Resource/model availability is rechecked on catalog requests, spawn and resume. An invalid selected file disables new spawning/resumption instead of falling back to broader defaults. Listing, reading, aborting and closing tracked children remain available. Untrusted project configuration is ignored with a user-facing diagnostic.
 
-The built-in policy applies only when no `subagents.json` exists. It is a menu across common providers so cross-family delegation works with no setup; entries you cannot reach are dropped without a diagnostic. When this parent loaded `claude-subscription` from exactly one file, it also offers that provider's Claude models with `"extensions": ["loaded:claude-subscription"]` and `"providerExtensions": {"claude": "loaded:claude-subscription"}`. That map selects the extension for those children so a spawn can omit it from `extensions`. Likewise, when exactly one `todo` extension is loaded, the built-in policy offers `loaded:todo` as a selectable extension. Without those extensions the fallback is:
+The built-in policy applies only when no `subagents.json` exists. It is a menu across common providers so cross-family delegation works with no setup; entries you cannot reach are dropped without a diagnostic. It uses the same groups as this repository's `global/subagents.json`: Light, Everyday, Strong and Top, each with a main pick and alternates. When this parent loaded `claude-subscription` from exactly one file, it also offers that provider's Claude models with `"extensions": ["loaded:claude-subscription"]` and `"providerExtensions": {"claude": "loaded:claude-subscription"}`. That map selects the extension for those children so a spawn can omit it from `extensions`. Likewise, when exactly one `todo` extension is loaded, the built-in policy offers `loaded:todo` as a selectable extension. Without those extensions the fallback is:
 
 ```json
 {
   "version": 1,
   "models": [
-    {"id": "openai/gpt-6-luna:high", "description": "Fast and cheap: lookups, triage, routine edits (Luna starts at high)."},
-    {"id": "openai/gpt-6.2-sol:medium", "description": "Strong general model."},
-    {"id": "openai/gpt-6.2-sol:high", "description": "Strong general model, more thinking."},
-    {"id": "openai/gpt-6.2-sol:xhigh", "description": "Difficult code and debugging."},
-    {"id": "openai/gpt-6.2-sol:max", "description": "Hard tasks before escalating to Astra."},
-    {"id": "openai/gpt-6.2-astra:high", "description": "Hardest scoped reasoning and complex debugging."},
-    {"id": "openai/gpt-6.2-astra:xhigh", "description": "Top OpenAI tier; Astra stops at xhigh."},
-    {"id": "openai-codex/gpt-6-luna:high", "description": "Fast and cheap (Codex sign-in; Luna starts at high)."},
-    {"id": "openai-codex/gpt-6.2-sol:medium", "description": "Strong general model (Codex sign-in)."},
-    {"id": "openai-codex/gpt-6.2-sol:high", "description": "Strong general model, more thinking (Codex sign-in)."},
-    {"id": "openai-codex/gpt-6.2-sol:xhigh", "description": "Difficult code and debugging (Codex sign-in)."},
-    {"id": "openai-codex/gpt-6.2-sol:max", "description": "Hard tasks before escalating to Astra (Codex sign-in)."},
-    {"id": "openai-codex/gpt-6.2-astra:high", "description": "Hardest scoped reasoning (Codex sign-in)."},
-    {"id": "openai-codex/gpt-6.2-astra:xhigh", "description": "Top OpenAI tier; Astra stops at xhigh (Codex sign-in)."},
-    {"id": "xai/grok-4.7:high", "description": "Code work. Grok stops at high."},
-    {"id": "anthropic/claude-fable-5-2:low", "description": "Strong Claude judgment and review (Fable 5.2 stops at medium)."},
-    {"id": "anthropic/claude-fable-5-2:medium", "description": "Top Claude judgment, review, and prose (Fable 5.2 stops at medium)."},
-    {"id": "anthropic/claude-opus-5-5:medium", "description": "Mid-tier Claude review and prose."},
-    {"id": "anthropic/claude-sonnet-5-5:high", "description": "Cheaper Claude reviewer."},
-    {"id": "google-ai-ultra/gemini-4-neon:low", "description": "Fast Gemini 4 Neon model (Google AI Ultra)."},
-    {"id": "google-ai-ultra/gemini-4-neon:medium", "description": "Strong Gemini 4 model; Neon stops at medium (Google AI Ultra)."}
+    {"id": "openai/gpt-6.1-terra:low", "description": "Light work, main: babysitting runs, watching logs, lookups, triage and other tasks with an obvious right answer. Avoid judgement calls, research and long deliverables."},
+    {"id": "openai-codex/gpt-6.1-terra:low", "description": "Light work, main: babysitting runs, watching logs, lookups, triage and other tasks with an obvious right answer. Avoid judgement calls, research and long deliverables."},
+    {"id": "google-ai-ultra/gemini-helium:low", "description": "Light work, alternate: pick it for simple API and tool workflows, or when speed matters most. Avoid code changes."},
+    {"id": "anthropic/claude-haiku-5-5:medium", "description": "Light work, alternate: pick it for simple document checks, or when other capacity runs low. Avoid code changes and tool workflows; weak factual recall, so give it sources."},
+    {"id": "xai/grok-4.7:low", "description": "Light work, alternate: pick it to draft documents from material you supply when nobody is waiting. Avoid code changes and maths; very slow."},
+    {"id": "openai/gpt-6.2-sol:low", "description": "Everyday work, main: research over supplied sources, code reading and small scoped edits. Avoid long deliverables. Guesses when unsure; ask for file references."},
+    {"id": "openai-codex/gpt-6.2-sol:low", "description": "Everyday work, main: research over supplied sources, code reading and small scoped edits. Avoid long deliverables. Guesses when unsure; ask for file references."},
+    {"id": "google-ai-ultra/gemini-helium:medium", "description": "Everyday work, alternate: pick it for fact-finding and document research where an invented answer is costly; says when it does not know. Avoid code changes."},
+    {"id": "anthropic/claude-sonnet-5-6:low", "description": "Everyday work, alternate: pick it when a small code change needs more care than the main gives, or to save ChatGPT capacity; strong factual recall."},
+    {"id": "xai/grok-4.7:medium", "description": "Everyday work, alternate: pick it to write reports from supplied sources when nobody is waiting. Avoid code changes and maths; very slow."},
+    {"id": "anthropic/claude-sonnet-5-6:medium", "description": "Strong work, main: repository code changes, debugging, tests and code review with a clear scope; strong factual recall."},
+    {"id": "openai/gpt-6.2-sol:medium", "description": "Strong work, alternate: pick it for maths, to save Claude capacity, or to review Claude's work. Guesses when unsure; ask for evidence and file references."},
+    {"id": "openai-codex/gpt-6.2-sol:medium", "description": "Strong work, alternate: pick it for maths, to save Claude capacity, or to review Claude's work. Guesses when unsure; ask for evidence and file references."},
+    {"id": "google-ai-ultra/gemini-4-neon:medium", "description": "Strong work, alternate: pick it for multi-step API and tool workflows and evidence gathering; rarely guesses. Slower, and weaker at code changes."},
+    {"id": "xai/grok-4.7:high", "description": "Strong work, alternate: pick it only for long document deliverables when nobody is waiting; admits when it does not know. Avoid code changes, maths and research from memory; very slow."},
+    {"id": "anthropic/claude-opus-5-6:low", "description": "Top work, main: large features, multi-file code changes, hard debugging, design and long deliverables; strong factual recall."},
+    {"id": "openai/gpt-6.3-astra:medium", "description": "Top work, alternate: pick it when turnaround matters, to save Claude capacity, or to review Claude's work. Weaker at long deliverables."},
+    {"id": "openai-codex/gpt-6.3-astra:medium", "description": "Top work, alternate: pick it when turnaround matters, to save Claude capacity, or to review Claude's work. Weaker at long deliverables."},
+    {"id": "google-ai-ultra/gemini-4-neon:high", "description": "Top work, alternate: pick it for the hardest API and tool workflows, or long research where an invented answer is costly; rarely guesses. Slow."}
   ],
   "tools": ["read", "bash", "edit", "write", "grep", "find", "ls", "todo", "codemode"],
   "extensions": [],
@@ -142,7 +140,7 @@ Example composition, after consulting the catalog:
   "name": "reviewer",
   "task": "Review src/auth.ts for correctness. Do not edit. Report file/line references.",
   "cwd": "/absolute/path/to/project",
-  "model": "openai/gpt-6-luna:high",
+  "model": "openai/gpt-6.2-sol:medium",
   "tools": ["read", "grep", "find", "ls"],
   "appendSystemPrompt": "Concentrate on authentication correctness and regression risks."
 }

@@ -1,13 +1,14 @@
 """Extract allowlisted evaluation values from public AA model pages.
 
-EVALS lists the private evaluations of Intelligence Index v5.0.2 (60%),
-then its open-source components (40%), then AA evaluations outside the index.
+EVALS lists the private evaluations of Intelligence Index v5.1.1. Labs can train
+on the open-source ones, so those stay inside the composite and are not shown.
+AA renames these fields between index versions: missing_fields names any field
+that no record carries.
 """
 
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal
 
 from pydantic import Field, JsonValue, TypeAdapter
 
@@ -19,90 +20,43 @@ MODELS_KEY = '"initialModels":'
 
 @dataclass(frozen=True)
 class Eval:
-    """One AA evaluation and the words a drafted role may use for it.
-
-    A `task` evaluation names work: its phrases follow "Use for" and "Avoid". A
-    `trait` evaluation describes behaviour: its phrases are whole sentences. A
-    `context` evaluation is open-source or outside the index; it is printed in
-    the profile but never drafted into a role.
-    """
+    """One private AA evaluation and its overlay column."""
 
     key: str
     path: tuple[str, ...]
     name: str
-    kind: Literal["task", "trait", "context"]
-    strong: str = ""
-    weak: str = ""
-    lower_is_better: bool = False
+    column: str
+    digits: int = 2
 
 
 EVALS = (
+    Eval("frontierCode", ("frontiercode20",), "FrontierCode-AA 2.0", "Code"),
     Eval(
-        "frontierCode",
-        ("frontierCode20",),
-        "FrontierCode-AA 2.0",
-        "task",
-        "repository code changes",
-        "multi-file code changes",
+        "automation",
+        ("automationbenchPartialScore",),
+        "AutomationBench-AA v1.5",
+        "Tools",
     ),
     Eval(
         "briefcase",
         ("briefcaseBreakdown", "overall", "elo"),
         "AA-Briefcase v1.1",
-        "task",
-        "long knowledge-work projects with document deliverables",
-        "long research or writing deliverables",
+        "Docs",
+        digits=0,
     ),
-    Eval(
-        "automation",
-        ("automationBenchPartialScore",),
-        "AutomationBench-AA",
-        "task",
-        "multi-step API and tool workflows",
-        "multi-step API and tool workflows",
-    ),
-    Eval(
-        "critpt",
-        ("critptAgenticHard",),
-        "CritPt v2 Hard",
-        "task",
-        "research-level maths and physics",
-        "research-level maths and physics",
-    ),
-    Eval(
-        "recall",
-        ("omniscienceAccuracy",),
-        "AA-Omniscience accuracy",
-        "trait",
-        "Strong factual recall.",
-        "Weak factual recall; give it sources.",
-    ),
+    Eval("physics", ("frontierphysics",), "FrontierPhysics", "Science"),
+    Eval("recall", ("omniscienceAccuracy",), "AA-Omniscience accuracy", "Recall"),
     Eval(
         "hallucination",
         ("omniscienceHallucinationRate",),
         "AA-Omniscience hallucination rate",
-        "trait",
-        "Says when it does not know.",
-        "Guesses when unsure; verify its facts.",
-        lower_is_better=True,
+        "Invents",
     ),
-    Eval("terminal", ("terminalBench41",), "Terminal-Bench 4.1", "context"),
-    Eval(
-        "scienceTerminal",
-        ("terminalBenchScience",),
-        "Terminal-Bench-Science 0.1",
-        "context",
-    ),
-    Eval("hle", ("hleDiamond",), "HLE-Diamond", "context"),
-    Eval("pdf", ("gdpPdfAllPass",), "GDP.pdf", "context"),
-    Eval("longContext", ("lcr",), "AA-LCR (outside index)", "context"),
-    Eval("instructions", ("ifbench",), "IFBench (outside index)", "context"),
-    Eval("vision", ("mmmuPro",), "MMMU-Pro (outside index)", "context"),
 )
 OPERATIONAL = {
+    "score": ("intelligenceIndex",),
+    "cost": ("intelligenceIndexCostPerTask", "cost", "total"),
     "timePerTask": ("intelligenceIndexTimePerTask",),
-    "outputSpeed": ("headline", "outputSpeed"),
-    "contextWindow": ("contextWindowTokens",),
 }
 FIELDS = {e.key: e.path for e in EVALS} | OPERATIONAL
 
@@ -161,3 +115,12 @@ def extract(record: dict[str, JsonValue]) -> EvalRecord:
         name=name if isinstance(name, str) else "",
         values={key: value for key, value in values.items() if value is not None},
     )
+
+
+def missing_fields(found: list[EvalRecord]) -> list[str]:
+    """Page paths that no record carries, which usually means AA renamed them."""
+    return [
+        ".".join(path)
+        for key, path in FIELDS.items()
+        if not any(key in record.values for record in found)
+    ]

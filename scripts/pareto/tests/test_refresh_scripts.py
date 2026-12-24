@@ -85,6 +85,46 @@ def test_mappings_take_only_the_single_exact_name_and_effort() -> None:
     ]
 
 
+def scored(name: str, slug: str, lab: str, score: int | None) -> dict[str, JsonValue]:
+    return {
+        **row(name, slug),
+        "release_date": "2026-12-18",
+        "model_creator": {"name": lab},
+        "evaluations": {"artificial_analysis_intelligence_index": score},
+    }
+
+
+def test_new_models_from_a_mapped_lab_are_reported() -> None:
+    rows = [
+        scored("Alpha 2 (Low)", "alpha-2-low", "Lab", 30),
+        scored("Alpha 2 (Persistent)", "alpha-2-persistent", "Lab", 40),
+        scored("Alpha 3 (Low)", "alpha-3-low", "Lab", 35),
+        scored("Alpha 3 (High)", "alpha-3-high", "Lab", 45),
+        scored("Alpha 1 (Low)", "alpha-1-low", "Lab", None),
+        scored("Other (Low)", "other-low", "Elsewhere", 50),
+    ]
+    mappings, _ = make_mappings.build(
+        inventory({"p/alpha-2": ["low"]}), rows, {"p/alpha-2": "Alpha 2"}, "2026-12-24"
+    )
+    assert make_mappings.unmapped(rows, mappings) == [("2026-12-18", "Alpha 3")]
+
+
+def test_models_pi_offers_but_the_table_omits_are_reported() -> None:
+    offered = inventory({"p/alpha-2": ["low"], "p/alpha-3": ["low"], "q/x": ["low"]})
+    assert make_mappings.unnamed(offered, {"p/alpha-2": "Alpha 2"}) == ["p/alpha-3"]
+
+
+def test_minimal_effort_maps() -> None:
+    mappings, gaps = make_mappings.build(
+        inventory({"p/alpha-2": ["minimal"]}),
+        [row("Alpha 2 (Minimal)", "alpha-2-minimal")],
+        {"p/alpha-2": "Alpha 2"},
+        "2026-12-24",
+    )
+    assert [mapping.piId for mapping in mappings.mappings] == ["p/alpha-2:minimal"]
+    assert gaps == []
+
+
 def test_mapping_script_writes_privately_and_never_overwrites(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

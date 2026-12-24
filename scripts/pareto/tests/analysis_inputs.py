@@ -148,7 +148,6 @@ def fixture() -> Inputs:
             {"id": "backup", "providers": ["two"]},
         ],
         "parentOnlyModels": ["one/large"],
-        "ladders": [["one/small", "one/large"]],
         "scoreTolerances": [0, 1, 2],
         "budgetsUsdPerTask": [0.001, 0.04, 0.08, 1],
     }

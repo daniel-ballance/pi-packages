@@ -12,14 +12,11 @@ test("built-in policy is a multi-provider menu for use with no setup", () => {
   const policy = parsePolicy(DEFAULT_POLICY);
   const ids = policy.models.map(model => model.id);
   for (const id of [
-    "openai/gpt-6-luna:high",
-    "openai/gpt-6.2-sol:xhigh",
-    "openai/gpt-6.2-sol:max",
-    "openai/gpt-6.2-astra:high",
-    "openai/gpt-6.2-astra:xhigh",
+    "openai/gpt-6.1-terra:low",
+    "openai-codex/gpt-6.2-sol:medium",
+    "anthropic/claude-opus-5-6:low",
+    "google-ai-ultra/gemini-helium:low",
     "xai/grok-4.7:high",
-    "anthropic/claude-fable-5-2:low",
-    "anthropic/claude-fable-5-2:medium",
   ]) assert.ok(ids.includes(id), id);
   for (const tool of ["read", "bash", "edit", "write", "todo"]) assert.ok(policy.tools.includes(tool), tool);
   assert.deepEqual(policy.maxChildren, { kind: "capped", max: 6 });
@@ -36,23 +33,16 @@ test("built-in policy offers Claude children exactly when loaded once and includ
   assert.deepEqual(withProviders.providerExtensions, {
     "claude": "loaded:claude-subscription",
   });
-  assert.ok(withProviders.models.some(model => model.id === "claude/claude-fable-5-2:low"));
-  assert.ok(withProviders.models.some(model => model.id === "claude/claude-fable-5-2:medium"));
-  assert.ok(withProviders.models.some(model => model.id === "google-ai-ultra/gemini-4-neon:low"));
-  assert.ok(withProviders.models.some(model => model.id === "google-ai-ultra/gemini-4-neon:medium"));
-  const outside = withProviders.models.map(model => model.id).filter(id => {
-    if (/haiku|gpt-6-astra|carbon|argon/.test(id)) return true;
-    if (/^(openai|openai-codex)\/gpt-6-luna:/.test(id)) return !/:(high|xhigh|max)$/.test(id);
-    if (/^(openai|openai-codex)\/gpt-6\.2-astra:/.test(id)) return !/:(low|medium|high|xhigh)$/.test(id);
-    if (/^(openai-codex|openai)\//.test(id)) return !/:(low|medium|high|xhigh|max)$/.test(id);
-    if (/^(anthropic|claude)\/claude-fable-5-2:/.test(id)) return !/:(low|medium)$/.test(id);
-    if (/claude-fable/.test(id)) return true;
-    if (/^(anthropic|claude|xai)\//.test(id)) return !/:(low|medium|high)$/.test(id);
-    if (id.startsWith("google-ai-ultra/gemini-4-neon:")) return !/:(low|medium)$/.test(id);
-    if (id.startsWith("google-ai-ultra/gemini-4-")) return !/:(low|medium|high|xhigh)$/.test(id);
-    return true;
-  });
-  assert.deepEqual(outside, []);
+  const claudeModels = (provider: string, models: { id: string }[]) =>
+    models.filter(model => model.id.startsWith(`${provider}/`)).map(model => model.id.slice(provider.length + 1));
+  const offered = claudeModels("claude", withProviders.models);
+  assert.ok(offered.includes("claude-opus-5-6:low"));
+  assert.deepEqual(offered, claudeModels("anthropic", withProviders.models));
+  assert.deepEqual(claudeModels("claude", DEFAULT_POLICY.models), []);
+  assert.ok(withProviders.models.some(model => model.id === "google-ai-ultra/gemini-4-neon:high"));
+  const groups = withProviders.models.map(model => model.description?.split(" ")[0]);
+  assert.deepEqual([...new Set(groups)], ["Light", "Everyday", "Strong", "Top"]);
+  assert.deepEqual(groups, [...groups].sort((a, b) => [...new Set(groups)].indexOf(a) - [...new Set(groups)].indexOf(b)));
   assert.equal(builtInPolicy(new Map()), DEFAULT_POLICY);
   assert.equal(builtInPolicy(new Map([["self-reload", ["/x/self-reload/index.ts"]]])), DEFAULT_POLICY);
   assert.equal(builtInPolicy(new Map([["claude-subscription", ["/x/claude-subscription/index.ts", "/y/claude-subscription/index.ts"]]])), DEFAULT_POLICY);
@@ -64,15 +54,15 @@ test("with no policy file, unreachable built-in models are dropped without diagn
     f.environment.tools = () => [...DEFAULT_POLICY.tools];
     const p = new SubagentPolicy(f.environment);
     assert.equal(p.source, "built-in");
-    assert.deepEqual(p.catalog().models.map(model => model.id), ["openai/gpt-6-luna:high"]);
+    assert.deepEqual(p.catalog().models.map(model => model.id), ["openai/gpt-6.1-terra:low"]);
     assert.deepEqual(p.diagnostics, []);
     assert.ok(p.ignoredModels.length > 0);
   } finally { f.cleanup(); }
 });
 
 const TEST_MODELS = [
-  { id: "openai/gpt-6-luna:high", description: "User-supplied guidance." },
-  { id: "openai/gpt-6-luna:max" },
+  { id: "openai/gpt-6.1-terra:low", description: "User-supplied guidance." },
+  { id: "openai/gpt-6.1-terra:max" },
 ];
 
 function fixture() {
@@ -81,7 +71,7 @@ function fixture() {
   mkdirSync(join(cwd, ".pi"), { recursive: true }); mkdirSync(agentDir);
   const environment: PolicyEnvironment = {
     cwd, agentDir, projectTrusted: true, guardPath: "/internal/child-guard.ts",
-    models: () => [{ provider: "openai", id: "gpt-6-luna", input: ["text", "image"], contextWindow: 272000, maxTokens: 128000, cost: { input: 1 }, thinkingLevels: ["high", "max"] }],
+    models: () => [{ provider: "openai", id: "gpt-6.1-terra", input: ["text", "image"], contextWindow: 272000, maxTokens: 128000, cost: { input: 1 }, thinkingLevels: ["low", "max"] }],
     tools: () => ["read", "bash", "subagent_spawn"],
   };
   const global = join(agentDir, "subagents.json"), project = join(cwd, ".pi/subagents.json");
@@ -147,7 +137,7 @@ test("catalog retains runtime metadata and user guidance for all permitted think
     const metadata = { input: ["text", "image"], contextWindow: 272000, maxTokens: 128000, cost: { input: 1 } };
     assert.deepEqual(policy.catalog().models, TEST_MODELS.map(entry => ({ description: undefined, ...entry, ...metadata })));
     assert.equal(policy.compile(f.cwd, { model: TEST_MODELS[1].id, tools: [] }).model, TEST_MODELS[1].id);
-    assert.throws(() => policy.compile(f.cwd, { model: "openai/gpt-6-luna:medium", tools: [] }), /not currently allowed/);
+    assert.throws(() => policy.compile(f.cwd, { model: "openai/gpt-6.1-terra:medium", tools: [] }), /not currently allowed/);
   } finally { f.cleanup(); }
 });
 
@@ -187,7 +177,7 @@ test("malformed selected policy fails closed, never falls through to broader def
 test("catalog ignores unavailable models silently while keeping recursive tool and missing resource diagnostics", () => {
   const f = fixture();
   try {
-    f.put(f.global, { ...DEFAULT_POLICY, models: [...TEST_MODELS, { id: "anthropic/missing:medium" }, { id: "openai/gpt-6-luna:xhigh" }], tools: ["read", "absent", "subagent_spawn"], extensions: ["missing.ts"] });
+    f.put(f.global, { ...DEFAULT_POLICY, models: [...TEST_MODELS, { id: "anthropic/missing:medium" }, { id: "openai/gpt-6.1-terra:xhigh" }], tools: ["read", "absent", "subagent_spawn"], extensions: ["missing.ts"] });
     const p = new SubagentPolicy(f.environment);
     const catalog = p.catalog();
     assert.equal(catalog.models.length, 2);
@@ -196,7 +186,7 @@ test("catalog ignores unavailable models silently while keeping recursive tool a
     assert.equal(JSON.stringify(catalog).includes("anthropic/missing"), false);
     assert.ok(p.diagnostics.some(d => d.includes("Forbidden recursive")));
     assert.ok(p.diagnostics.some(d => d.includes("missing.ts")));
-    assert.equal(p.diagnostics.some(d => d.includes("anthropic/missing") || d.includes("gpt-6-luna:xhigh")), false);
+    assert.equal(p.diagnostics.some(d => d.includes("anthropic/missing") || d.includes("gpt-6.1-terra:xhigh")), false);
     f.environment.models = () => [];
     assert.equal(p.catalog().spawnEnabled, false);
     assert.throws(() => p.compile(f.cwd, { model: DEFAULT_POLICY.models[0].id, tools: [] }), /No spawnable/);
@@ -206,7 +196,7 @@ test("catalog ignores unavailable models silently while keeping recursive tool a
 test("unavailable models and thinking levels in subagents.json produce no diagnostics, while disallowed or misconfigured available models do", () => {
   const f = fixture();
   try {
-    const luna = f.environment.models()[0];
+    const terra = f.environment.models()[0];
     // Global policy: unavailable models and unsupported thinking levels are ignored silently,
     // even when providerExtensions points at an unloaded extension for an unavailable model.
     f.put(f.global, {
@@ -214,7 +204,7 @@ test("unavailable models and thinking levels in subagents.json produce no diagno
       models: [
         ...TEST_MODELS,
         { id: "anthropic/missing:medium" },
-        { id: "openai/gpt-6-luna:xhigh" },
+        { id: "openai/gpt-6.1-terra:xhigh" },
         { id: "claude/claude-opus-5-5:high" },
       ],
       tools: ["read"],
@@ -228,11 +218,11 @@ test("unavailable models and thinking levels in subagents.json produce no diagno
     assert.deepEqual(globalPolicy.diagnostics, []);
     assert.deepEqual(globalPolicy.ignoredModels, [
       { id: "anthropic/missing:medium", reason: "model unavailable or unauthenticated" },
-      { id: "openai/gpt-6-luna:xhigh", reason: "unsupported thinking level" },
+      { id: "openai/gpt-6.1-terra:xhigh", reason: "unsupported thinking level" },
       { id: "claude/claude-opus-5-5:high", reason: "model unavailable or unauthenticated" },
     ]);
     assert.throws(() => globalPolicy.compile(f.cwd, { model: "anthropic/missing:medium", tools: [] }), /configured in policy but not currently available \(model unavailable or unauthenticated\)/);
-    assert.throws(() => globalPolicy.compile(f.cwd, { model: "openai/gpt-6-luna:xhigh", tools: [] }), /configured in policy but not currently available \(unsupported thinking level\)/);
+    assert.throws(() => globalPolicy.compile(f.cwd, { model: "openai/gpt-6.1-terra:xhigh", tools: [] }), /configured in policy but not currently available \(unsupported thinking level\)/);
     // An unavailable model with a mapped provider still fails as unavailable, not as a providerExtensions error.
     assert.throws(() => globalPolicy.compile(f.cwd, { model: "claude/claude-opus-5-5:high", tools: [] }), /configured in policy but not currently available \(model unavailable or unauthenticated\)/);
     // An unlisted model still fails as not allowed.
@@ -298,11 +288,11 @@ test("unavailable models and thinking levels in subagents.json produce no diagno
     // Available models that are virtual/non-chat or have a broken providerExtension still report diagnostics
     // and preserve both allowlist-miss and missing-file providerExtensions repair messages on compile.
     f.environment.models = () => [
-      luna,
-      { ...luna, provider: "virtual", id: "router", api: "pi-virtual", thinkingLevels: ["medium"] },
-      { ...luna, provider: "media", id: "painter", type: "image", thinkingLevels: ["medium"] },
-      { ...luna, provider: "claude", id: "claude-opus-5-5", thinkingLevels: ["high"] },
-      { ...luna, provider: "custom", id: "local", thinkingLevels: ["high"] },
+      terra,
+      { ...terra, provider: "virtual", id: "router", api: "pi-virtual", thinkingLevels: ["medium"] },
+      { ...terra, provider: "media", id: "painter", type: "image", thinkingLevels: ["medium"] },
+      { ...terra, provider: "claude", id: "claude-opus-5-5", thinkingLevels: ["high"] },
+      { ...terra, provider: "custom", id: "local", thinkingLevels: ["high"] },
     ];
     f.put(f.project, {
       version: 1,
@@ -437,7 +427,7 @@ test("compile enforces exact composition, prompt modes, scoped directories and e
     const unchanged = policy.compile(f.cwd, { model: selection.model, tools: [] });
     assert.ok(!unchanged.cliArgs!.includes("--system-prompt"));
     assert.ok(!unchanged.cliArgs!.includes("--append-system-prompt"));
-    assert.throws(() => policy.compile(f.cwd, { ...selection, model: "gpt-6-luna:medium" }), /not currently allowed/);
+    assert.throws(() => policy.compile(f.cwd, { ...selection, model: "gpt-6.1-terra:medium" }), /not currently allowed/);
     assert.throws(() => policy.compile(f.cwd, { ...selection, tools: ["subagent_spawn"] }), /not allowed/);
     assert.throws(() => policy.compile(f.cwd, { ...selection, extensions: ["/tmp/not-allowed.ts"] }), /not allowed/);
     symlinkSync(f.environment.agentDir, join(f.cwd, "escape"));
@@ -465,8 +455,8 @@ test("loaded: names the one file the parent loaded, in extensions and providerEx
   const f = fixture();
   try {
     const file = extensionFile(f.root, "clone");
-    const luna = f.environment.models()[0];
-    f.environment.models = () => [luna, { ...luna, provider: "claude", id: "claude-opus-5-5", thinkingLevels: ["high"] }];
+    const terra = f.environment.models()[0];
+    f.environment.models = () => [terra, { ...terra, provider: "claude", id: "claude-opus-5-5", thinkingLevels: ["high"] }];
     f.environment.loadedExtensions = () => loadedExtensions([{ sourceInfo: { path: "builtin:read" } }, { sourceInfo: { path: file } }]);
     f.put(f.global, {
       version: 1, models: [{ id: "claude/claude-opus-5-5:high" }],
@@ -550,9 +540,9 @@ test("a trusted parent does not override an explicit trust denial saved for a ch
     new ProjectTrustStore(f.environment.agentDir).set(denied, false);
     f.put(f.global, { version: 1, models: TEST_MODELS, tools: ["read"], workingDirectories: ["."] });
     const policy = new SubagentPolicy(f.environment);
-    const compiledParent = policy.compile(f.cwd, { model: "openai/gpt-6-luna:high", tools: ["read"] });
+    const compiledParent = policy.compile(f.cwd, { model: "openai/gpt-6.1-terra:low", tools: ["read"] });
     assert.ok(compiledParent.cliArgs?.includes("--approve"));
-    const compiledDenied = policy.compile(denied, { model: "openai/gpt-6-luna:high", tools: ["read"] });
+    const compiledDenied = policy.compile(denied, { model: "openai/gpt-6.1-terra:low", tools: ["read"] });
     assert.ok(compiledDenied.cliArgs?.includes("--no-approve"), "closer saved denial must not be overridden by parent trust");
     assert.ok(!compiledDenied.cliArgs?.includes("--approve"));
   } finally { f.cleanup(); }

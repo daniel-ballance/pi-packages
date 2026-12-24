@@ -55,54 +55,13 @@ class Pool(BoundaryModel):
     requireSubscription: bool = True
 
 
-class EffortRule(BoundaryModel):
-    match: NonBlank
-    min: Thinking
-    max: Thinking
-
-    @model_validator(mode="after")
-    def bounds(self) -> EffortRule:
-        if LEVELS.index(self.min) > LEVELS.index(self.max):
-            raise ValueError("Effort minimum is above maximum")
-        return self
-
-
-class Realm(BoundaryModel):
-    exclude: Unique[NonBlank]
-    efforts: list[EffortRule] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def valid(self) -> Realm:
-        unique([rule.match for rule in self.efforts])
-        return self
-
-    def rule(self, model_id: str) -> EffortRule | None:
-        if any(model_id.startswith(prefix) for prefix in self.exclude):
-            return None
-        return next(
-            (rule for rule in self.efforts if model_id.startswith(rule.match)), None
-        )
-
-    def contains(self, model_id: str, effort: Thinking) -> bool:
-        rule = self.rule(model_id)
-        return rule is not None and (
-            LEVELS.index(rule.min) <= LEVELS.index(effort) <= LEVELS.index(rule.max)
-        )
-
-    def cap(self, model_id: str) -> Thinking | None:
-        rule = self.rule(model_id)
-        return None if rule is None else rule.max
-
-
 class Preferences(BoundaryModel):
     version: int = Field(ge=1, le=1)
     costMetric: Literal["costPerTask"]
     subscriptionPools: list[Pool] = Field(min_length=1)
     parentOnlyModels: Unique[ModelId]
-    ladders: list[Annotated[Unique[ModelId], Field(min_length=2)]]
     scoreTolerances: Unique[NonNegative]
     budgetsUsdPerTask: Unique[NonNegative]
-    realm: Realm | None = None
 
     @model_validator(mode="after")
     def valid(self) -> Preferences:

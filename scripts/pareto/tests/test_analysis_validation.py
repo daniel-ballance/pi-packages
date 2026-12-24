@@ -175,22 +175,21 @@ def test_added_removed_global_and_pool_frontier_changes() -> None:
     assert "Changes since previous report" in markdown(input.run(previous=previous))
 
 
-def test_missing_baseline_and_max_crossovers_empty_and_unranked() -> None:
+def test_no_mappings_leaves_every_row_unranked() -> None:
     input = fixture()
     input.mappings["mappings"] = []
     report = input.run()
     assert report.coverage.measured == 0
     assert report.coverage.unranked == 7
-    assert report.comparisons.crossovers[0].fromBaseline == []
-    assert report.comparisons.crossovers[0].versusSameModelMax == []
+    assert report.comparisons.thinking == []
     assert "No measured candidates" in markdown(report)
     assert len(report.rows) == 7
 
 
 def test_previous_requires_this_report_schema() -> None:
     raw = fixture().run().model_dump(mode="json", by_alias=True)
-    assert Report.model_validate(raw).report_schema == "pareto-inventory-analysis-v1"
-    for schema in ["pareto-reviewed-points-v1", "pareto-inventory-analysis-v2"]:
+    assert Report.model_validate(raw).report_schema == "pareto-inventory-analysis-v2"
+    for schema in ["pareto-reviewed-points-v1", "pareto-inventory-analysis-v1"]:
         with pytest.raises(ValueError):
             Report.model_validate({**raw, "schema": schema})
     del raw["schema"]

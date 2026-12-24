@@ -10,6 +10,10 @@
       "description": "Light work, alternate: pick it for simple API and tool workflows, or when speed matters most. Avoid code changes. (AA 25, $0.21/task, ~1 min/task) Next: openai-codex/gpt-6.2-sol:low."
     },
     {
+      "id": "claude/claude-haiku-5-5:medium",
+      "description": "Light work, alternate: pick it for simple document checks, or when other capacity runs low. Avoid code changes and tool workflows; weak factual recall, so give it sources. (AA 22, $0.46/task, ~5 min/task) Next: openai-codex/gpt-6.2-sol:low."
+    },
+    {
       "id": "xai/grok-4.7:low",
       "description": "Light work, alternate: pick it to draft documents from material you supply when nobody is waiting. Avoid code changes and maths; very slow. (AA 28, $4.38/task, ~13 min/task) Next: openai-codex/gpt-6.2-sol:low."
     },
@@ -22,6 +26,14 @@
       "description": "Everyday work, alternate: pick it for fact-finding and document research where an invented answer is costly; says when it does not know. Avoid code changes. (AA 40, $0.91/task, ~3 min/task) Next: claude/claude-sonnet-5-6:medium."
     },
     {
+      "id": "claude/claude-sonnet-5-6:low",
+      "description": "Everyday work, alternate: pick it when a small code change needs more care than the main gives, or to save ChatGPT capacity; strong factual recall. (AA 46, $0.56/task, ~3 min/task) Next: claude/claude-sonnet-5-6:medium."
+    },
+    {
+      "id": "xai/grok-4.7:medium",
+      "description": "Everyday work, alternate: pick it to write reports from supplied sources when nobody is waiting. Avoid code changes and maths; very slow. (AA has not scored it) Next: claude/claude-sonnet-5-6:medium."
+    },
+    {
       "id": "claude/claude-sonnet-5-6:medium",
       "description": "Strong work, main: repository code changes, debugging, tests and code review with a clear scope; strong factual recall. (AA 49, $0.74/task, ~3 min/task) Next: claude/claude-opus-5-6:low."
     },
@@ -32,6 +44,10 @@
     {
       "id": "google-ai-ultra/gemini-4-neon:medium",
       "description": "Strong work, alternate: pick it for multi-step API and tool workflows and evidence gathering; rarely guesses. Slower, and weaker at code changes. (AA 51, $2.18/task, ~7 min/task) Next: claude/claude-opus-5-6:low."
+    },
+    {
+      "id": "xai/grok-4.7:high",
+      "description": "Strong work, alternate: pick it only for long document deliverables when nobody is waiting; admits when it does not know. Avoid code changes, maths and research from memory; very slow. (AA 34, $13/task, ~25 min/task) Next: claude/claude-opus-5-6:low."
     },
     {
       "id": "claude/claude-opus-5-6:low",

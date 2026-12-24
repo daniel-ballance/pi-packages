@@ -1,16 +1,20 @@
-"""The refresh skill's description script: AA page records and drafted roles."""
+"""The refresh skill's menu script: AA page records, overlay and finished menu."""
 
 import importlib.util
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from playwright.sync_api import Error
 from pydantic import JsonValue
 
+from pareto.evaluations import extract, payload, records
+
 SCRIPTS = Path(__file__).resolve().parents[3] / ".pi/skills/pareto/scripts"
-REPORT = Path(__file__).parent / "fixtures/report-v1.json"
+REPORT = Path(__file__).parent / "fixtures/report-v2.json"
 
 
 def load(name: str) -> ModuleType:
@@ -47,23 +51,23 @@ def test_payload_joins_chunks_and_reads_every_model_list() -> None:
         "other()",
         script(broken, 'say "hi"', second),
     ]
-    text = describe.payload(scripts)
+    text = payload(scripts)
     assert 'say "hi"' in text
-    assert [item["id"] for item in describe.records(text)] == ["a", "b"]
+    assert [item["id"] for item in records(text)] == ["a", "b"]
 
 
 def test_extract_keeps_only_allowlisted_nonnegative_numbers() -> None:
-    extracted = describe.extract(
+    extracted = extract(
         record(
             "a",
-            frontierCode20=0.4,
+            frontiercode20=0.4,
             briefcaseBreakdown={"overall": {"elo": 1500}},
-            automationBenchPartialScore=True,
-            critptAgenticHard=-1,
+            automationbenchPartialScore=True,
+            frontierphysics=-1,
             omniscienceAccuracy="0.5",
-            headline={"outputSpeed": 50},
-            hleDiamond=None,
-            mmmuPro=[1],
+            omniscienceHallucinationRate=None,
+            intelligenceIndex=[1],
+            intelligenceIndexCostPerTask={"cost": {"total": 0.5}},
             unknownScore=1,
         )
     )
@@ -71,9 +75,9 @@ def test_extract_keeps_only_allowlisted_nonnegative_numbers() -> None:
     assert extracted.values == {
         "frontierCode": 0.4,
         "briefcase": 1500,
-        "outputSpeed": 50,
+        "cost": 0.5,
     }
-    assert describe.extract({"id": 7, "name": None}).name == ""
+    assert extract({"id": 7, "name": None}).name == ""
 
 
 type OpenPage = Callable[[str], tuple[str, int, list[str]]]
@@ -96,33 +100,30 @@ SITE = "https://artificialanalysis.ai/models/"
 
 def site() -> tuple[list[str], OpenPage]:
     small = page(
-        record("0", frontierCode20=0.1, omniscienceHallucinationRate=0.9),
-        record(
-            "1",
-            frontierCode20=0.2,
-            omniscienceHallucinationRate=0.2,
-            intelligenceIndexTimePerTask=30,
-        ),
-        record("2", frontierCode20=0.3, briefcaseBreakdown={"overall": {"elo": 900}}),
-        record("3", frontierCode20=0.6, intelligenceIndexTimePerTask=600),
-        record("99", frontierCode20=1.0),
+        record("0", frontiercode20=0.1),
+        record("1", frontiercode20=0.2, intelligenceIndexTimePerTask=30),
+        record("2", frontiercode20=0.3, briefcaseBreakdown={"overall": {"elo": 900}}),
+        record("3", frontiercode20=0.6, intelligenceIndexTimePerTask=600),
+        record("99", frontiercode20=1.0),
     )
+    large = page(record("4", intelligenceIndex=30.4), record("5"))
     return fake_site(
         {
             SITE + "model-0": (SITE + "small", 200, small),
+            SITE + "model-4": (SITE + "large", 200, large),
             SITE + "model-6": (SITE + "model-6", 404, []),
         }
     )
 
 
-def test_read_opens_one_page_per_release_and_lists_missing_records() -> None:
+def test_read_opens_one_page_per_release_for_every_measured_row() -> None:
     report = describe.load_report(str(REPORT))
     opened, open_page = site()
     snapshot = describe.read(report, open_page)
-    assert opened == [SITE + "model-0", SITE + "model-6"]
-    assert [model.aaId for model in snapshot.models] == ["0", "1", "2", "3"]
+    assert sorted(opened) == [SITE + "model-0", SITE + "model-4", SITE + "model-6"]
+    assert {model.aaId for model in snapshot.models} == {"0", "1", "2", "3", "4", "5"}
     assert snapshot.missing == ["6"]
-    assert snapshot.pages[1].status == 404
+    assert {page.status for page in snapshot.pages} == {200, 404}
 
 
 def run_read(tmp_path: Path) -> Path:
@@ -139,91 +140,153 @@ def policy(tmp_path: Path, models: list[dict[str, str]]) -> Path:
     return path
 
 
-def test_read_reports_pages_and_missing_records(
+def test_read_reports_failed_pages_missing_records_and_renamed_fields(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run_read(tmp_path)
     out = capsys.readouterr().out
-    assert "4 records from 2 pages" in out
+    assert "6 records from 3 pages" in out
     assert f"page {SITE}model-6: HTTP 404" in out
     assert "missing AA record 6" in out
+    assert "RENAMED? no record has frontierphysics" in out
+    assert "no record has frontiercode20" not in out
 
 
-def test_draft_orders_pools_carries_roles_and_recomputes_facts(
+PICKS = [
+    {"id": "one/small:high", "description": "Light work, main: lookups."},
+    {
+        "id": "two/backup:high",
+        "description": "Light work, alternate: pick it for speed (or quota). "
+        "(AA 1, $9.00/task) Next: one/stale:low.",
+    },
+    {"id": "one/small:max", "description": "Top work, main: large features."},
+]
+
+
+def test_draft_keeps_roles_and_rewrites_facts_and_steps(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     evals = run_read(tmp_path)
     capsys.readouterr()
-    carried = "Kept role. (AA 1, $9.00/task) Next: one/stale:low."
-    source = policy(
-        tmp_path,
-        [
-            {"id": "two/backup:high", "description": "Legacy text"},
-            {"id": "one/small:high", "description": carried},
-            {"id": "one/gone:low"},
-        ],
-    )
-    out = tmp_path / "draft.json"
-    arguments = ["draft", str(REPORT), str(evals), str(source), str(out)]
-    assert describe.main(arguments) == 0
-    notes = capsys.readouterr().out
+    source, out = policy(tmp_path, PICKS), tmp_path / "draft.json"
+    assert describe.main(["draft", str(REPORT), str(evals), str(source), str(out)]) == 0
     document = json.loads(out.read_text())
     assert document["tools"] == ["read"]
-    models = {model["id"]: model["description"] for model in document["models"]}
-    assert list(models) == [
-        "two/backup:high",
-        "one/small:low",
-        "one/small:high",
-        "one/small:xhigh",
-        "one/small:max",
+    assert document["models"] == [
+        {
+            "id": "one/small:high",
+            "description": "Light work, main: lookups. "
+            "(AA 20, $0.02/task, ~1 min/task) Next: one/small:max.",
+        },
+        {
+            "id": "two/backup:high",
+            "description": "Light work, alternate: pick it for speed (or quota). "
+            "(AA 24, $0.20/task) Next: one/small:max.",
+        },
+        {
+            "id": "one/small:max",
+            "description": "Top work, main: large features. "
+            "(AA 26, $0.08/task, ~10 min/task) "
+            "Highest menu entry; if still blocked, return evidence to the parent.",
+        },
     ]
-    assert models["one/small:high"] == (
-        "Kept role. (AA 20, $0.02/task, ~1 min/task) Next: one/small:xhigh."
-    )
-    assert models["one/small:max"].startswith("Use for repository code changes.")
-    assert models["one/small:max"].endswith(
-        "(AA 26, $0.08/task, ~10 min/task) Highest primary entry; "
-        "if still blocked, return evidence to the parent."
-    )
-    assert models["one/small:low"].startswith(
-        "Avoid multi-file code changes. Guesses when unsure; verify its facts."
-    )
-    assert models["two/backup:high"].startswith("No AA evaluation detail")
-    assert all(describe.DESCRIPTION.match(text) for text in models.values())
-    assert "no AA evaluation record" in notes
-    assert "role: NEW" in notes
-    assert "removed one/gone:low" in notes
-
+    assert capsys.readouterr().out.splitlines() == [
+        "3 entries",
+        "Top: no backup entry",
+    ]
     again = tmp_path / "again.json"
     assert describe.main(["draft", str(REPORT), str(evals), str(out), str(again)]) == 0
     assert again.read_bytes() == out.read_bytes()
 
 
-def test_roles_need_an_absolute_floor_and_ceiling() -> None:
-    task = describe.EVALS[0]
-    trait = next(e for e in describe.EVALS if e.key == "recall")
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({0: {"description": "Lookups."}}, "one/small:high: start with"),
+        ({0: {"description": "Light work, spare: lookups."}}, "start with"),
+        ({0: {"description": "Light work, main: no full stop"}}, "start with"),
+        ({0: {"id": "one/gone:low"}}, "one/gone:low: Pi does not offer it"),
+        (
+            {1: {"description": "Light work, main: a second main."}},
+            "Light: needs one main, has 2",
+        ),
+        (
+            {2: {"description": "Top work, alternate: nothing to step up to."}},
+            "Top: needs one main, has 0",
+        ),
+    ],
+)
+def test_draft_refuses_a_menu_it_cannot_finish(
+    changes: dict[int, dict[str, str]], problem: str
+) -> None:
+    models = [{**pick, **changes.get(i, {})} for i, pick in enumerate(PICKS)]
+    with pytest.raises(SystemExit, match=re.escape(problem)):
+        describe.picks(describe.load_report(str(REPORT)), {"models": models})
 
-    def signal(evaluation: object, rank: float, gap: float) -> object:
-        return describe.Signal(evaluation, 1.0, rank, gap, gap)
 
-    assert describe.drafted_role([signal(task, 0.3, 0.5)]) == (
-        "No standout private AA strength or weakness; choose by score and cost."
-    )
-    assert describe.drafted_role([signal(task, 0.7, -0.5)]).startswith("No standout")
-    assert describe.drafted_role([signal(task, 0.5, -0.5)]) == (
-        "Avoid multi-file code changes."
-    )
-    assert describe.drafted_role([signal(task, 0.9, 0.5)]) == (
-        "Use for repository code changes."
-    )
-    assert describe.drafted_role(
-        [signal(task, 0.9, 0.5)], prior_strengths={"repository code changes"}
-    ) == ("Escalate repository code changes when cheaper entries stall.")
-    assert describe.drafted_role([signal(trait, 0.9, 0)]) == "Strong factual recall."
-    assert describe.drafted_role([signal(trait, 0.5, 0)]).startswith("No standout")
-    assert describe.drafted_role([]).startswith("No AA evaluation detail")
-    assert describe.percentile(3, [3], False) == 0.5
-    assert describe.money(12.4) == "$12"
+def test_draft_reports_every_problem_at_once() -> None:
+    models = [{"id": "one/gone:low"}, {"id": "one/small:low", "description": "Old."}]
+    with pytest.raises(SystemExit) as raised:
+        describe.picks(describe.load_report(str(REPORT)), {"models": models})
+    assert len(str(raised.value).splitlines()) == 3
+
+
+def test_a_model_without_a_score_says_so() -> None:
+    row = describe.load_report(str(REPORT)).rows[0]
+    unscored = row.model_copy(update={"score": None, "status": "unranked"})
+    assert describe.facts(unscored, None) == "(AA has not scored it)"
+
+
+def test_overlay_command_prints_and_saves_privately(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    evals = run_read(tmp_path)
+    capsys.readouterr()
+    out = tmp_path / "overlay.md"
+    source = policy(tmp_path, PICKS)
+    arguments = ["overlay", str(REPORT), str(evals), str(source), str(out)]
+    assert describe.main(arguments) == 0
+    text = out.read_text()
+    assert capsys.readouterr().out == text + "\n"
+    assert out.stat().st_mode & 0o777 == 0o600
+    assert "| 30.4 | one/large:medium |" in text
+    with pytest.raises(FileExistsError):
+        describe.main(arguments)
+
+
+class FakeChromium:
+    """Playwright's bundled browser is missing; only an explicit path starts."""
+
+    def launch(self, executable_path: str | None = None) -> str:
+        if executable_path is None:
+            raise Error("Executable doesn't exist\nmore")
+        return executable_path
+
+
+class FakePlaywright:
+    chromium = FakeChromium()
+
+
+def test_launch_falls_back_to_the_system_chromium(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(describe.shutil, "which", lambda name: f"/bin/{name}")
+    assert describe.launch(FakePlaywright()) == "/bin/chromium"
+
+
+def test_launch_without_any_chromium_says_how_to_install_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(describe.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="playwright install"):
+        describe.launch(FakePlaywright())
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(0.0783, "$0.08"), (9.99, "$9.99"), (12.4, "$12")]
+)
+def test_money_drops_cents_from_ten_dollars(value: float, expected: str) -> None:
+    assert describe.money(value) == expected
 
 
 def test_usage_errors_print_the_docstring(

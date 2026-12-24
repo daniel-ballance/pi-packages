@@ -86,15 +86,6 @@ def _comparisons(comparisons: Comparisons) -> Iterator[str]:
     yield ""
     yield from steps(comparisons.thinking)
     yield ""
-    yield "## Model-up / effort-down comparisons"
-    yield ""
-    for crossover in comparisons.crossovers:
-        yield f"### From {cell(crossover.baseline)}"
-        yield ""
-        yield f"Unmeasured: {_ids(crossover.missing)}."
-        yield from steps(crossover.fromBaseline)
-        yield from steps(crossover.versusSameModelMax)
-    yield ""
     yield "## Current-policy alternatives"
     yield ""
     for comparison in comparisons.currentPolicy:
