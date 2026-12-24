@@ -60,10 +60,6 @@
     {
       "id": "google-ai-ultra/gemini-4-neon:high",
       "description": "Top work, alternate: pick it for the hardest API and tool workflows, or long research where an invented answer is costly; rarely guesses. Slow. (AA 57, $4.36/task, ~13 min/task) Highest menu entry; if still blocked, return evidence to the parent."
-    },
-    {
-      "id": "xai/grok-4.7:xhigh",
-      "description": "Top work, alternate: pick it only for the largest document deliverables, when nobody is waiting and other capacity runs low. Avoid everything else; extremely slow. (AA 34, $16/task, ~32 min/task) Highest menu entry; if still blocked, return evidence to the parent."
     }
   ],
   "tools": [
