@@ -2,108 +2,48 @@
   "version": 1,
   "models": [
     {
-      "id": "openai/gpt-6.1-terra:low",
-      "description": "Default pool (most capability per dollar); its cheapest, fastest entry. File lookups, searches and quick triage. Avoid code changes, long deliverables and answering from memory. (AA 29, $0.07/task, ~1 min/task) Next: openai/gpt-6.1-sol:low."
+      "id": "openai-codex/gpt-6.1-terra:low",
+      "description": "Light work, main: babysitting runs, watching logs, lookups, triage and other tasks with an obvious right answer. Avoid judgement calls, research and long deliverables. (AA 25, $0.08/task, ~2 min/task) Next: openai-codex/gpt-6.2-sol:low."
     },
     {
-      "id": "openai/gpt-6.1-sol:low",
-      "description": "Short reasoning and maths checks over material you supply. Avoid code changes, multi-step tool workflows and long deliverables. (AA 35, $0.16/task, ~2 min/task) Next: openai/gpt-6.1-terra:medium."
-    },
-    {
-      "id": "openai/gpt-6.1-terra:medium",
-      "description": "Cheapest entry for small single-file edits and code reading; says when it does not know. Avoid long research or writing deliverables. (AA 38, $0.17/task, ~3 min/task) Next: openai/gpt-6.2-sol:low."
-    },
-    {
-      "id": "openai/gpt-6.2-sol:low",
-      "description": "Quick scoped edits and tool-driven checks. Avoid long deliverables. Guesses when unsure; ask for file references. (AA 41, $0.18/task, ~2 min/task) Next: openai/gpt-6.1-terra:high."
-    },
-    {
-      "id": "openai/gpt-6.1-terra:high",
-      "description": "Careful small code changes when cost matters more than speed; says when it does not know. Avoid long deliverables and questions answered from memory. (AA 43, $0.26/task, ~5 min/task) Next: openai/gpt-6.1-sol:medium."
-    },
-    {
-      "id": "openai/gpt-6.1-sol:medium",
-      "description": "Reasoning-heavy analysis and maths over supplied documents. Weaker at code changes than its neighbours; step up for those. (AA 46, $0.36/task, ~5 min/task) Next: openai/gpt-6.2-sol:medium."
-    },
-    {
-      "id": "openai/gpt-6.2-sol:medium",
-      "description": "Workhorse for repository code changes, debugging and maths. Guesses when unsure; ask for evidence and file references. (AA 52, $0.41/task, ~4 min/task) Next: openai/gpt-6.2-sol:high."
-    },
-    {
-      "id": "openai/gpt-6.2-sol:high",
-      "description": "Larger multi-file changes and harder debugging than medium. Guesses when unsure; verify its facts. (AA 55, $0.56/task, ~6 min/task) Next: openai/gpt-6.2-sol:xhigh."
-    },
-    {
-      "id": "openai/gpt-6.2-sol:xhigh",
-      "description": "Difficult code changes and debugging that high could not finish. (AA 56, $0.65/task, ~7 min/task) Next: openai/gpt-6.2-sol:max."
-    },
-    {
-      "id": "openai/gpt-6.2-sol:max",
-      "description": "Hardest code changes and long API and tool workflows before paying for Astra. Slow. (AA 57, $1.01/task, ~12 min/task) Next: openai/gpt-6.2-astra:high."
-    },
-    {
-      "id": "openai/gpt-6.2-astra:high",
-      "description": "Top-tier code changes and research-level maths when Sol max fails; strong factual recall. Expensive. (AA 60, $2.07/task, ~8 min/task) Next: openai/gpt-6.2-astra:xhigh."
-    },
-    {
-      "id": "openai/gpt-6.2-astra:xhigh",
-      "description": "Strongest entry for repository code changes and multi-step tool workflows; strong factual recall. (AA 62, $2.52/task, ~10 min/task) Highest ChatGPT entry; if still blocked, return evidence to the parent."
-    },
-    {
-      "id": "claude/claude-sonnet-5-5:low",
-      "description": "Claude pool: a second model family for independent review. Cheapest Claude entry for quick reviews. Avoid code changes and maths; weak recall, so give it sources. (AA 26, $0.51/task, ~3 min/task) Next: claude/claude-sonnet-5-5:medium."
-    },
-    {
-      "id": "claude/claude-sonnet-5-5:medium",
-      "description": "Writing, editing and document review. Avoid code changes and research-level maths; weak recall, so give it sources. (AA 31, $0.78/task, ~4 min/task) Next: claude/claude-opus-5-5:low."
-    },
-    {
-      "id": "claude/claude-opus-5-5:low",
-      "description": "A different read on evidence and broad-knowledge questions. Avoid code changes and tool workflows. Guesses when unsure; verify its facts. (AA 35, $0.98/task, ~3 min/task) Next: claude/claude-sonnet-5-5:high."
-    },
-    {
-      "id": "claude/claude-sonnet-5-5:high",
-      "description": "Long reports and multi-file writing deliverables, the best Claude value for them. Not for code changes. Guesses when unsure; verify its facts. (AA 41, $1.64/task, ~7 min/task) Next: claude/claude-opus-5-5:medium."
-    },
-    {
-      "id": "claude/claude-opus-5-5:medium",
-      "description": "Substantial cross-family review, documents and knowledge questions. Avoid research-level maths. Guesses when unsure; verify its facts. (AA 48, $2.45/task, ~7 min/task) Next: claude/claude-fable-5-2:low."
-    },
-    {
-      "id": "claude/claude-fable-5-2:low",
-      "description": "Hard cross-family judgment, code review and knowledge-heavy questions; strong factual recall. (AA 54, $3.10/task, ~5 min/task) Next: claude/claude-fable-5-2:medium."
-    },
-    {
-      "id": "claude/claude-fable-5-2:medium",
-      "description": "Hardest cross-family reviews, long deliverables and knowledge questions; best factual recall on the menu. (AA 56, $3.80/task, ~7 min/task) Highest Claude entry; if still blocked, return evidence to the parent."
+      "id": "google-ai-ultra/gemini-helium:low",
+      "description": "Light work, alternate: pick it for simple API and tool workflows, or when speed matters most. Avoid code changes. (AA 25, $0.21/task, ~1 min/task) Next: openai-codex/gpt-6.2-sol:low."
     },
     {
       "id": "xai/grok-4.7:low",
-      "description": "Backup pool for when ChatGPT and Claude capacity run low. Document and knowledge-work tasks; says when it does not know. Avoid code changes and maths. Slow. (AA 31, $2.92/task, ~8 min/task) Next: xai/grok-4.7:high."
+      "description": "Light work, alternate: pick it to draft documents from material you supply when nobody is waiting. Avoid code changes and maths; very slow. (AA 28, $4.38/task, ~13 min/task) Next: openai-codex/gpt-6.2-sol:low."
     },
     {
-      "id": "xai/grok-4.7:high",
-      "description": "Long knowledge-work deliverables on backup capacity; says when it does not know. Avoid maths and recall-heavy questions. Very slow; return to ChatGPT when capacity allows. (AA 35, $6.18/task, ~16 min/task) Highest Grok entry; if still blocked, return evidence to the parent."
+      "id": "openai-codex/gpt-6.2-sol:low",
+      "description": "Everyday work, main: research over supplied sources, code reading and small scoped edits. Avoid long deliverables. Guesses when unsure; ask for file references. (AA 36, $0.22/task, ~2 min/task) Next: claude/claude-sonnet-5-6:medium."
     },
     {
-      "id": "google-ai-ultra/gemini-4-hydrogen:low",
-      "description": "Google AI Ultra pool: the family least likely to guess. Its cheapest, fastest entry for lookups and triage where a wrong guess is costly. Avoid code changes and long deliverables. (AA 27, $0.37/task, ~1 min/task) Next: google-ai-ultra/gemini-4-hydrogen:medium."
+      "id": "google-ai-ultra/gemini-helium:medium",
+      "description": "Everyday work, alternate: pick it for fact-finding and document research where an invented answer is costly; says when it does not know. Avoid code changes. (AA 40, $0.91/task, ~3 min/task) Next: claude/claude-sonnet-5-6:medium."
     },
     {
-      "id": "google-ai-ultra/gemini-4-hydrogen:medium",
-      "description": "Multi-step API and tool workflows at low cost; says when it does not know. Not for hard code changes. (AA 41, $0.80/task, ~4 min/task) Next: google-ai-ultra/gemini-4-neon:low."
+      "id": "claude/claude-sonnet-5-6:medium",
+      "description": "Strong work, main: repository code changes, debugging, tests and code review with a clear scope; strong factual recall. (AA 49, $0.74/task, ~3 min/task) Next: claude/claude-opus-5-6:low."
     },
     {
-      "id": "google-ai-ultra/gemini-4-neon:low",
-      "description": "API and tool workflows and fact-finding where a wrong guess is costly; says when it does not know. Weaker at code changes. (AA 44, $0.88/task, ~3 min/task) Next: google-ai-ultra/gemini-4-hydrogen:high."
-    },
-    {
-      "id": "google-ai-ultra/gemini-4-hydrogen:high",
-      "description": "Lowest guessing rate on the menu: tool workflows and fact-finding where an invented answer is costly. Middling at code changes. (AA 51, $1.87/task, ~8 min/task) Next: google-ai-ultra/gemini-4-neon:medium."
+      "id": "openai-codex/gpt-6.2-sol:medium",
+      "description": "Strong work, alternate: pick it for maths, to save Claude capacity, or to review Claude's work. Guesses when unsure; ask for evidence and file references. (AA 48, $0.47/task, ~4 min/task) Next: claude/claude-opus-5-6:low."
     },
     {
       "id": "google-ai-ultra/gemini-4-neon:medium",
-      "description": "Best entry for multi-step API and tool workflows; rarely guesses. Weaker at code changes and long deliverables than Sol at similar cost. (AA 55, $1.90/task, ~8 min/task) Highest Google AI Ultra entry; if still blocked, return evidence to the parent."
+      "description": "Strong work, alternate: pick it for multi-step API and tool workflows and evidence gathering; rarely guesses. Slower, and weaker at code changes. (AA 51, $2.18/task, ~7 min/task) Next: claude/claude-opus-5-6:low."
+    },
+    {
+      "id": "claude/claude-opus-5-6:low",
+      "description": "Top work, main: large features, multi-file code changes, hard debugging, design and long deliverables; strong factual recall. (AA 59, $1.44/task, ~4 min/task) Highest menu entry; if still blocked, return evidence to the parent."
+    },
+    {
+      "id": "openai-codex/gpt-6.3-astra:medium",
+      "description": "Top work, alternate: pick it when turnaround matters, to save Claude capacity, or to review Claude's work. Weaker at long deliverables. (AA 54, $1.20/task, ~3 min/task) Highest menu entry; if still blocked, return evidence to the parent."
+    },
+    {
+      "id": "google-ai-ultra/gemini-4-neon:high",
+      "description": "Top work, alternate: pick it for the hardest API and tool workflows, or long research where an invented answer is costly; rarely guesses. Slow. (AA 57, $4.36/task, ~13 min/task) Highest menu entry; if still blocked, return evidence to the parent."
     }
   ],
   "tools": [

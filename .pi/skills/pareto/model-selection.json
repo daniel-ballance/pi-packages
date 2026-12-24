@@ -22,26 +22,5 @@
     ["google-ai-ultra/gemini-4-hydrogen", "google-ai-ultra/gemini-4-neon", "google-ai-ultra/gemini-4-carbon"]
   ],
   "scoreTolerances": [0, 0.5, 1, 2],
-  "budgetsUsdPerTask": [0.02, 0.1, 0.5, 1.5, 3],
-  "realm": {
-    "exclude": [
-      "claude/claude-haiku",
-      "anthropic/claude-haiku"
-    ],
-    "efforts": [
-      { "match": "openai/gpt-6-luna", "min": "high", "max": "max" },
-      { "match": "openai-codex/gpt-6-luna", "min": "high", "max": "max" },
-      { "match": "openai/gpt-6.2-astra", "min": "low", "max": "xhigh" },
-      { "match": "openai-codex/gpt-6.2-astra", "min": "low", "max": "xhigh" },
-      { "match": "openai/", "min": "low", "max": "max" },
-      { "match": "openai-codex/", "min": "low", "max": "max" },
-      { "match": "claude/claude-fable-5-2", "min": "low", "max": "medium" },
-      { "match": "anthropic/claude-fable-5-2", "min": "low", "max": "medium" },
-      { "match": "claude/", "min": "low", "max": "high" },
-      { "match": "anthropic/", "min": "low", "max": "high" },
-      { "match": "xai/", "min": "low", "max": "high" },
-      { "match": "google-ai-ultra/gemini-4-neon", "min": "low", "max": "medium" },
-      { "match": "google-ai-ultra/gemini-4-", "min": "low", "max": "xhigh" }
-    ]
-  }
+  "budgetsUsdPerTask": [0.02, 0.1, 0.5, 1.5, 3]
 }

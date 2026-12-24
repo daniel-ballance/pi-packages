@@ -337,39 +337,7 @@ def test_migrated_preferences_are_valid_and_not_policy() -> None:
     assert "google-ai-ultra/gemini-4-carbon" in config.parentOnlyModels
     assert "openai/gpt-6.2-astra" not in config.parentOnlyModels
     assert "claude/claude-fable-5-2" not in config.parentOnlyModels
-    assert config.realm is not None
-    assert config.realm.contains("openai-codex/gpt-6.2-sol", "max")
-    assert config.realm.contains("openai/gpt-6.2-sol", "max")
-    for model in ("openai/gpt-6-luna", "openai-codex/gpt-6-luna"):
-        assert not config.realm.contains(model, "medium")
-        assert config.realm.contains(model, "high")
-        assert config.realm.contains(model, "max")
-    for model in ("openai/gpt-6.2-astra", "openai-codex/gpt-6.2-astra"):
-        assert config.realm.contains(model, "low")
-        assert config.realm.contains(model, "xhigh")
-        assert not config.realm.contains(model, "max")
-    for model in ("claude/claude-fable-5-2", "anthropic/claude-fable-5-2"):
-        assert config.realm.contains(model, "low")
-        assert config.realm.contains(model, "medium")
-        assert not config.realm.contains(model, "high")
-    for model in (
-        "claude/claude-opus-5-5",
-        "anthropic/claude-opus-5-5",
-        "xai/grok-4.7",
-    ):
-        assert config.realm.contains(model, "high")
-        assert not config.realm.contains(model, "xhigh")
-    assert config.realm.contains("google-ai-ultra/gemini-4-neon", "low")
-    assert config.realm.contains("google-ai-ultra/gemini-4-neon", "medium")
-    assert not config.realm.contains("google-ai-ultra/gemini-4-neon", "minimal")
-    assert not config.realm.contains("google-ai-ultra/gemini-4-neon", "high")
-    assert not config.realm.contains("google-ai-ultra/gemini-4-neon", "xhigh")
-    assert config.realm.contains("google-ai-ultra/gemini-4-hydrogen", "low")
-    assert config.realm.contains("google-ai-ultra/gemini-4-hydrogen", "xhigh")
-    assert not config.realm.contains("google-ai-ultra/gemini-4-hydrogen", "max")
-    assert config.realm.contains("google-ai-ultra/gemini-4-carbon", "high")
-    assert not config.realm.contains("google-ai-ultra/gemini-4-carbon", "max")
-    assert not config.realm.contains("google-ai-ultra/gemini-3.5-flash-lite", "high")
+    assert config.realm is None
     assert [pool.id for pool in config.subscriptionPools] == [
         "chatgpt",
         "grok",
