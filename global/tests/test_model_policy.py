@@ -93,6 +93,12 @@ class ModelPolicyTest(unittest.TestCase):
     def test_scoped_models_have_no_effort_suffix(self):
         self.assertEqual([model for model in read("settings.json")["enabledModels"] if ":" in model], [])
 
+    def test_session_models_have_a_thinking_level_and_include_the_default(self):
+        settings = read("settings.json")
+        scoped = settings["enabledModels"]
+        self.assertEqual([model for model in scoped if model not in settings["modelThinkingLevels"]], [])
+        self.assertIn(f"{settings['defaultProvider']}/{settings['defaultModel']}", scoped)
+
     def test_global_settings_has_no_machine_secrets(self):
         settings = read("settings.json")
         leaked = sorted(FORBIDDEN_SETTINGS_KEYS.intersection(settings))
