@@ -1,6 +1,4 @@
-import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
@@ -21,7 +19,7 @@ import { loadQuery, packageVersion, probe, subscriptionAccount, subscriptionEnv,
 
 export type { ClaudeLoginProcess } from "./login-process.js";
 
-const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+import { claudeCodeExecutable } from "./executable.js";
 
 export interface ClaudeLoginDependencies {
   env?: NodeJS.ProcessEnv;
@@ -176,41 +174,6 @@ function childEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     if (typeof value === "string") env[name] = value;
   }
   return env;
-}
-
-/**
- * The binary the Agent SDK actually spawns: its optional platform package, resolved
- * from the SDK itself, not `claude` on `PATH`.
- */
-export function claudeCodeExecutable(): string {
-  const require = createRequire(import.meta.resolve(SDK_PACKAGE));
-  const arch = process.arch;
-  const platform = process.platform;
-  const extension = platform === "win32" ? ".exe" : "";
-  const packages = platform === "android"
-    ? [`${SDK_PACKAGE}-linux-${arch}-android`]
-    : platform === "linux"
-      ? preferMusl()
-        ? [`${SDK_PACKAGE}-linux-${arch}-musl`, `${SDK_PACKAGE}-linux-${arch}`]
-        : [`${SDK_PACKAGE}-linux-${arch}`, `${SDK_PACKAGE}-linux-${arch}-musl`]
-      : [`${SDK_PACKAGE}-${platform}-${arch}`];
-  for (const name of packages) {
-    try {
-      const path = require.resolve(`${name}/claude${extension}`);
-      if (existsSync(path)) return path;
-    } catch {
-      // This optional package is not installed for the current libc or platform.
-    }
-  }
-  throw new Error(`Claude Code binary for ${platform}-${arch} was not found. Reinstall ${SDK_PACKAGE} without --omit=optional.`);
-}
-
-function preferMusl(): boolean {
-  if (process.platform !== "linux") return false;
-  const getReport = process.report?.getReport;
-  if (typeof getReport !== "function") return false;
-  const report = getReport.call(process.report) as { header?: { glibcVersionRuntime?: string } } | null;
-  return report != null && report.header?.glibcVersionRuntime === undefined;
 }
 
 async function accountFromClaude(signal: AbortSignal, env: NodeJS.ProcessEnv): Promise<AccountInfo | undefined> {

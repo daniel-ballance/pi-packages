@@ -1,3 +1,4 @@
+import { cliVersion } from "./executable.js";
 import { randomUUID } from "node:crypto";
 import type { AccountInfo, ModelUsage, SDKRateLimitInfo, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -31,6 +32,7 @@ export interface SubscriptionOptions {
   sdkVersion?: string;
   /** Substitute for the Agent SDK's `query()`. */
   query?: QueryFunction;
+  cliVersion?: typeof cliVersion;
   env?: NodeJS.ProcessEnv;
   cwd?: () => string;
   /**
@@ -266,6 +268,7 @@ export class ClaudeSubscription {
     return refreshSubscriptionModels(context, {
       baseline: this.baseline,
       sdkVersion: () => this.options.sdkVersion,
+      cliVersion: this.options.cliVersion ?? (this.options.query ? undefined : cliVersion),
       setModels: models => { this.models = models; },
       setAccount: account => { this.account = account; },
       handshake: (signal, use, scoped) => this.handshake(signal, use, scoped),

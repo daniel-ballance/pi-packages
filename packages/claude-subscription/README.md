@@ -67,8 +67,13 @@ pi -e ./packages/claude-subscription/extensions/claude-subscription/index.ts \
   --model claude/claude-sonnet-5-5
 ```
 
-The Agent SDK ships the Claude Code binary for your platform (about 250 MB
-installed). It is run as published.
+Install Claude Code and make sure `claude --version` works on your PATH.
+Login, discovery, tools and conversations use that executable, including
+account wrappers. If it is missing, older installs can still use an existing
+SDK binary. New workspace installs skip those optional binaries: pnpm removes
+the dependencies and npm links them to the empty `no-binary` package. npm
+only applies overrides from the installation root, so an unrelated parent
+project installing this package as a dependency controls its own downloads.
 
 ## Sign in
 
@@ -102,7 +107,7 @@ process has used at API list prices.
 The model list starts as Pi's own Claude catalog. Once a day, when network
 access is allowed, the provider asks Claude Code which models the account
 offers and narrows the list to those. It also asks again as soon as the
-installed Agent SDK changes, since a newer SDK can report newer models.
+installed Claude Code or Agent SDK version changes.
 `pi update --models` does not reach extension providers; start Pi
 interactively to refresh the list. Context windows and output limits are
 Claude Code's own, which can be smaller than the API's: on a Max plan today

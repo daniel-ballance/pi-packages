@@ -48,7 +48,7 @@ test_roots = [
 react = false
 # Both lockfiles are kept on purpose: npm and pnpm installs are each tested.
 authoritative_lockfile = "pnpm-lock.yaml"
-extra_allowed_tool_configs = [".npmrc", "scripts/tsconfig.json", "shared/package.json"]
+extra_allowed_tool_configs = [".npmrc", "scripts/tsconfig.json", "shared/package.json", "packages/claude-subscription/package.json", "packages/claude-subscription/no-binary/package.json"]
 # Repository tooling is plain .mjs run by Node without a build step.
 allowed_js_paths = ["scripts/"]
 domain_paths = ["packages/todo/extensions/todo/src/list.ts"]
