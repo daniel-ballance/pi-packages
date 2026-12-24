@@ -40,6 +40,33 @@ test("UI response transport awaits stdin write callback errors", async () => {
   }
 });
 
+// The child closes its input and exits only on SIGTERM, so the failed write always comes first.
+for (const [code, reason] of [
+  [2, /^Child exited: code=2, signal=null; write E/],
+  [0, /^Child closed its input: write E/],
+] as const) test(`a failed write reports why the child ended: exit code ${code}`, async () => {
+  const dir = tempRoot("subagent-rpc-exit-");
+  const script = `process.on("SIGTERM", () => process.exit(${code})); require("node:fs").closeSync(0);
+    console.log(JSON.stringify({ type: "extension_error" })); setInterval(() => {}, 1000)`;
+  let inputClosed = () => {};
+  const ready = new Promise<void>(resolve => { inputClosed = resolve; });
+  const exits: (Error | undefined)[] = [];
+  const rpc = new RpcChild({
+    executable: process.execPath, args: ["-e", script], cwd: dir, env: process.env,
+    event: () => inputClosed(), stderr() {}, exit: error => exits.push(error),
+  });
+  try {
+    await ready;
+    await assert.rejects(rpc.state(), { message: reason });
+    await rpc.closed;
+    assert.equal(exits.length, 1);
+    assert.match(exits[0]?.message ?? "", reason);
+  } finally {
+    await rpc.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("human SIGKILL rejects signal failure and unconfirmed close, then permits retry", async () => {
   const dir = tempRoot("subagent-rpc-kill-");
   const rpc = new RpcChild({
