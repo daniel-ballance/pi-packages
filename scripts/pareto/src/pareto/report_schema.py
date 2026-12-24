@@ -16,7 +16,7 @@ from pareto.frontier import (
     View,
 )
 
-SCHEMA = "pareto-inventory-analysis-v1"
+SCHEMA = "pareto-inventory-analysis-v2"
 
 
 class Row(BoundaryModel):
@@ -55,7 +55,6 @@ class Exclusion(BoundaryModel):
     reason: Literal[
         "provider-outside-reviewed-hosted-pools",
         "not-subscription",
-        "outside-realm",
     ]
 
 
@@ -78,14 +77,6 @@ class FullViews(BoundaryModel):
     blendedTokenPrice: BlendedViews
 
 
-class Crossover(BoundaryModel):
-    baseline: str
-    candidates: list[str]
-    missing: list[str]
-    fromBaseline: list[Step]
-    versusSameModelMax: list[Step]
-
-
 class PolicyComparison(BoundaryModel):
     id: str
     measured: bool
@@ -94,7 +85,6 @@ class PolicyComparison(BoundaryModel):
 
 class Comparisons(BoundaryModel):
     thinking: list[Step]
-    crossovers: list[Crossover]
     currentPolicy: list[PolicyComparison]
 
 
@@ -145,8 +135,8 @@ class Changes(BoundaryModel):
 
 
 class Report(BoundaryModel):
-    schemaVersion: int = Field(ge=1, le=1)
-    report_schema: Literal["pareto-inventory-analysis-v1"] = Field(alias="schema")
+    schemaVersion: int = Field(ge=2, le=2)
+    report_schema: Literal["pareto-inventory-analysis-v2"] = Field(alias="schema")
     sources: Sources
     config: Preferences
     warnings: list[str]

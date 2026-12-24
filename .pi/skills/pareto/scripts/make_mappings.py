@@ -6,6 +6,10 @@ aa-names.json beside this script is the reviewed table of Pi model ids to AA
 display names. A configuration maps only when exactly one AA row is named
 "<display> (<Effort>)" or "<display> (<Effort>, Default Fallback)". Every other
 configuration of a listed model is printed as a gap.
+
+The table goes stale whenever a lab ships a model, so the script also prints what
+it left out: models AA scores for the mapped labs that no mapping uses, and models
+Pi offers from the table's providers that the table does not name.
 """
 
 import sys
@@ -14,6 +18,7 @@ from pathlib import Path
 from pydantic import JsonValue, TypeAdapter
 
 from pareto.aa import Snapshot, identities
+from pareto.analysis import object_or_empty
 from pareto.evidence import write_private
 from pareto.frontier import Mapping, Mappings
 from pareto.inventory import Inventory
@@ -21,6 +26,7 @@ from pareto.inventory import Inventory
 NAMES = Path(__file__).with_name("aa-names.json")
 EFFORT = {
     "off": "Non-reasoning",
+    "minimal": "Minimal",
     "low": "Low",
     "medium": "Medium",
     "high": "High",
@@ -81,6 +87,49 @@ def build(
     return Mappings(version=1, mappings=mappings), gaps
 
 
+def unmapped(
+    rows: list[dict[str, JsonValue]], mappings: Mappings
+) -> list[tuple[str, str]]:
+    """(release date, model) AA scores for a mapped lab but no mapping uses.
+
+    Labs come from the mapped rows, so a renamed lab needs no edit here.
+    """
+    used = {mapping.aaId for mapping in mappings.mappings}
+    named = [
+        (row, identity) for row, identity in zip(rows, identities(rows), strict=True)
+    ]
+
+    def lab(row: dict[str, JsonValue]) -> str:
+        return str(object_or_empty(row.get("model_creator")).get("name"))
+
+    def release(name: str) -> str:
+        return name.partition(" (")[0]
+
+    labs = {lab(row) for row, identity in named if identity.id in used}
+    covered = {release(identity.name) for _, identity in named if identity.id in used}
+    found = {
+        (str(row.get("release_date")), release(identity.name))
+        for row, identity in named
+        if lab(row) in labs
+        and release(identity.name) not in covered
+        and object_or_empty(row.get("evaluations")).get(
+            "artificial_analysis_intelligence_index"
+        )
+        is not None
+    }
+    return sorted(found, reverse=True)
+
+
+def unnamed(inventory: Inventory, names: dict[str, str]) -> list[str]:
+    """Models Pi offers from a provider in the table that the table omits."""
+    providers = {id.split("/", 1)[0] for id in names}
+    return sorted(
+        model.id
+        for model in inventory.models
+        if model.provider in providers and model.id not in names
+    )
+
+
 def main(arguments: list[str]) -> int:
     if len(arguments) != 4:
         print(__doc__, file=sys.stderr)
@@ -94,6 +143,10 @@ def main(arguments: list[str]) -> int:
     print(f"{len(mappings.mappings)} mappings; {len(gaps)} unmapped configurations")
     for gap in gaps:
         print("  gap", gap)
+    for released, model in unmapped(snapshot.data, mappings):
+        print(f"  UNMAPPED AA scores {model} (released {released})")
+    for id in unnamed(inventory, names):
+        print(f"  UNNAMED Pi offers {id}; aa-names.json does not list it")
     return 0
 
 

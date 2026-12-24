@@ -1,4 +1,4 @@
-"""Offline frontier, mapping, preferences and realm contracts."""
+"""Offline frontier, mapping, and preferences contracts."""
 
 from itertools import permutations
 from pathlib import Path
@@ -7,20 +7,17 @@ import pytest
 from pydantic import ValidationError
 
 from pareto.frontier import (
-    EffortRule,
     Mapping,
     Mappings,
     Point,
     Pool,
     Preferences,
-    Realm,
     View,
     configuration_identity,
     dominates,
     frontier_view,
     tradeoff,
 )
-from pareto.inventory import Thinking
 
 
 def preferences() -> Preferences:
@@ -32,7 +29,6 @@ def preferences() -> Preferences:
             Pool(id="backup", providers=["two"]),
         ],
         parentOnlyModels=["one/large"],
-        ladders=[["one/small", "one/large"]],
         scoreTolerances=[0.0, 1.0, 2.0],
         budgetsUsdPerTask=[0.001, 0.04, 0.08, 1.0],
     )
@@ -199,8 +195,8 @@ def test_preferences_reject_ambiguous_or_invalid_values() -> None:
         },
         {"parentOnlyModels": ["no-provider"]},
         {"parentOnlyModels": ["one/model", "one/model"]},
-        {"ladders": [["one/model"]]},
-        {"ladders": [["one/model", "no-provider"]]},
+        {"ladders": [["one/model", "one/other"]]},
+        {"realm": None},
         {"scoreTolerances": [-1.0]},
         {"scoreTolerances": [float("nan")]},
         {"budgetsUsdPerTask": [1.0, 1.0]},
@@ -213,121 +209,6 @@ def test_preferences_reject_ambiguous_or_invalid_values() -> None:
             Preferences.model_validate(value)
 
 
-def _rule(match: str, low: Thinking, high: Thinking) -> EffortRule:
-    return EffortRule(match=match, min=low, max=high)
-
-
-def test_realm_rule_order_specific_before_general_differs_from_reverse() -> None:
-    specific_first = Realm(
-        exclude=[],
-        efforts=[
-            _rule("alpha/specific", "medium", "max"),
-            _rule("alpha/", "low", "xhigh"),
-        ],
-    )
-    general_first = Realm(
-        exclude=[],
-        efforts=[
-            _rule("alpha/", "low", "xhigh"),
-            _rule("alpha/specific", "medium", "max"),
-        ],
-    )
-    assert specific_first.contains("alpha/specific", "max")
-    assert not general_first.contains("alpha/specific", "max")
-    assert specific_first.contains("alpha/other", "low")
-    assert not specific_first.contains("alpha/other", "max")
-    assert not specific_first.contains("alphabet/model", "low")
-
-
-def test_realm_exclude_beats_matching_effort_rule() -> None:
-    rules = Realm(
-        exclude=["beta/banned"],
-        efforts=[_rule("beta/", "low", "high")],
-    )
-    assert not rules.contains("beta/banned", "high")
-    assert not rules.contains("beta/banned-extra", "low")
-    assert rules.contains("beta/kept", "high")
-
-
-def test_realm_cap_is_the_first_matching_rule_maximum() -> None:
-    realm = Realm(
-        exclude=["one/old"],
-        efforts=[_rule("one/small", "low", "xhigh"), _rule("one/", "low", "high")],
-    )
-    assert realm.cap("one/small") == "xhigh"
-    assert realm.cap("one/large") == "high"
-    assert realm.cap("one/old") is None
-    assert realm.cap("two/other") is None
-
-
-def test_realm_unmatched_provider_is_outside() -> None:
-    rules = Realm(exclude=[], efforts=[_rule("alpha/", "low", "high")])
-    assert not rules.contains("gamma/model", "low")
-    assert not rules.contains("alpha", "low")
-
-
-def test_realm_bounds_are_inclusive() -> None:
-    rules = Realm(exclude=[], efforts=[_rule("alpha/", "low", "high")])
-    assert rules.contains("alpha/model", "low")
-    assert rules.contains("alpha/model", "medium")
-    assert rules.contains("alpha/model", "high")
-    assert not rules.contains("alpha/model", "minimal")
-    assert not rules.contains("alpha/model", "xhigh")
-    assert not rules.contains("alpha/model", "off")
-    assert not rules.contains("alpha/model", "max")
-
-
-@pytest.mark.parametrize(
-    "document",
-    [
-        {
-            "exclude": [],
-            "efforts": [{"match": "alpha/", "min": "high", "max": "low"}],
-        },
-        {
-            "exclude": [],
-            "efforts": [
-                {"match": "alpha/", "min": "low", "max": "high"},
-                {"match": "alpha/", "min": "low", "max": "max"},
-            ],
-        },
-        {
-            "exclude": [],
-            "efforts": [{"match": "", "min": "low", "max": "high"}],
-        },
-        {"exclude": [], "efforts": []},
-        {
-            "exclude": [""],
-            "efforts": [{"match": "alpha/", "min": "low", "max": "high"}],
-        },
-        {
-            "exclude": ["alpha/", "alpha/"],
-            "efforts": [{"match": "beta/", "min": "low", "max": "high"}],
-        },
-        {
-            "exclude": [" "],
-            "efforts": [{"match": "alpha/", "min": "low", "max": "high"}],
-        },
-        {
-            "exclude": [],
-            "efforts": [{"match": "  ", "min": "low", "max": "high"}],
-        },
-    ],
-)
-def test_invalid_realms_rejected(document: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        Realm.model_validate(document)
-
-
-def test_absent_or_null_realm_is_unfiltered() -> None:
-    base = preferences().model_dump()
-    assert Preferences.model_validate(base).realm is None
-    base["realm"] = None
-    assert Preferences.model_validate(base).realm is None
-    encoded = preferences().model_dump_json()
-    assert Preferences.model_validate_json(encoded).realm is None
-
-
 def test_migrated_preferences_are_valid_and_not_policy() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     config = Preferences.model_validate_json(
@@ -337,7 +218,6 @@ def test_migrated_preferences_are_valid_and_not_policy() -> None:
     assert "google-ai-ultra/gemini-4-carbon" in config.parentOnlyModels
     assert "openai/gpt-6.2-astra" not in config.parentOnlyModels
     assert "claude/claude-fable-5-2" not in config.parentOnlyModels
-    assert config.realm is None
     assert [pool.id for pool in config.subscriptionPools] == [
         "chatgpt",
         "grok",

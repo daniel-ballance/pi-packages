@@ -1,6 +1,6 @@
-"""Compare efforts, adjacent models, current policy and earlier reports."""
+"""Compare efforts, current policy and earlier reports."""
 
-from itertools import combinations, pairwise
+from itertools import combinations
 
 from pydantic import model_validator
 
@@ -10,15 +10,12 @@ from pareto.frontier import (
     LEVELS,
     ConfigurationId,
     Point,
-    Preferences,
-    Realm,
     Step,
     tradeoff,
 )
 from pareto.report_schema import (
     Changes,
     Comparisons,
-    Crossover,
     EvidenceChange,
     FrontierChange,
     PolicyComparison,
@@ -60,46 +57,6 @@ def _thinking_steps(measured: list[Row]) -> list[Step]:
     return steps
 
 
-def _steps_from(
-    points: dict[str, Point], baseline: str, candidates: list[str]
-) -> list[Step]:
-    if baseline not in points:
-        return []
-    return [tradeoff(points[baseline], points[id]) for id in candidates if id in points]
-
-
-def _crossover(
-    source: str, destination: str, realm: Realm | None, points: dict[str, Point]
-) -> Crossover | None:
-    """Compare the last effort step with the next model three and two steps
-    below the source's cap. Without a realm, the cap is max.
-    """
-    cap = "max" if realm is None else realm.cap(source)
-    if cap is None:
-        return None
-    top = LEVELS.index(cap)
-
-    def inside(model: str, index: int) -> bool:
-        return index >= 0 and (realm is None or realm.contains(model, LEVELS[index]))
-
-    if not inside(source, top - 1):
-        return None
-    baseline, same_max = f"{source}:{LEVELS[top - 1]}", f"{source}:{cap}"
-    lower = [
-        f"{destination}:{LEVELS[index]}"
-        for index in (top - 3, top - 2)
-        if inside(destination, index)
-    ]
-    candidates = [same_max, *lower]
-    return Crossover(
-        baseline=baseline,
-        candidates=candidates,
-        missing=[id for id in [baseline, *candidates] if id not in points],
-        fromBaseline=_steps_from(points, baseline, candidates),
-        versusSameModelMax=_steps_from(points, same_max, lower),
-    )
-
-
 def _policy_comparison(
     entry: PolicyEntry, baseline: Point | None, candidates: list[Point]
 ) -> PolicyComparison:
@@ -117,21 +74,12 @@ def _policy_comparison(
     return PolicyComparison(id=entry.id, measured=True, alternatives=alternatives)
 
 
-def comparisons(
-    rows: list[Row], config: Preferences, policy: Policy | None
-) -> Comparisons:
+def comparisons(rows: list[Row], policy: Policy | None) -> Comparisons:
     measured = [row for row in rows if row.status == "measured"]
     candidates = [row.point() for row in measured]
     points = {point.id: point for point in candidates}
-    crossovers: list[Crossover] = []
-    for ladder in config.ladders:
-        for source, destination in pairwise(ladder):
-            crossover = _crossover(source, destination, config.realm, points)
-            if crossover is not None:
-                crossovers.append(crossover)
     return Comparisons(
         thinking=_thinking_steps(measured),
-        crossovers=crossovers,
         currentPolicy=[
             _policy_comparison(entry, points.get(entry.id), candidates)
             for entry in policy.models

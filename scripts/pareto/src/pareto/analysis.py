@@ -30,7 +30,6 @@ from pareto.report_schema import (
     Changes,
     Comparisons,
     Coverage,
-    Crossover,
     EvidenceChange,
     Exclusion,
     FrontierChange,
@@ -49,7 +48,6 @@ __all__ = [
     "Changes",
     "Comparisons",
     "Coverage",
-    "Crossover",
     "EvidenceChange",
     "Exclusion",
     "FrontierChange",
@@ -195,7 +193,6 @@ def views(rows: list[Row], config: Preferences) -> FullViews:
 def _join_inventory(
     inventory: Inventory, aa: Snapshot, mappings: Mappings, config: Preferences
 ) -> tuple[list[Row], list[Exclusion], list[str]]:
-    """A level offered by Pi still uses its mapping if the realm excludes it."""
     inventory.require_runtime()
     pool_by_provider = {
         provider: pool
@@ -227,9 +224,6 @@ def _join_inventory(
         for level in model.thinkingLevels:
             id = f"{model.id}:{level}"
             encountered.add(id)
-            if config.realm is not None and not config.realm.contains(model.id, level):
-                excluded.append(Exclusion(id=id, reason="outside-realm"))
-                continue
             rows.append(
                 joined_row(
                     model=model.id,
@@ -283,7 +277,7 @@ def analyze(
     rows, excluded, unused = _join_inventory(inventory, aa, mappings, config)
     measured = sum(row.status == "measured" for row in rows)
     report = Report(
-        schemaVersion=1,
+        schemaVersion=2,
         schema=SCHEMA,
         sources=Sources(
             piVersion=inventory.piVersion,
@@ -304,7 +298,7 @@ def analyze(
         excluded=excluded,
         unusedMappings=unused,
         views=views(rows, config),
-        comparisons=comparisons(rows, config, policy),
+        comparisons=comparisons(rows, policy),
         inputSha256=dict(hashes or {}),
     )
     if previous is None:

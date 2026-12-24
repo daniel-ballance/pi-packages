@@ -1,92 +1,73 @@
-"""Read AA's per-evaluation scores and draft subagent menu descriptions.
+"""Read AA's per-evaluation scores, overlay the labs, and finish the menu.
 
 Usage:
   uv run --project scripts/pareto --locked python describe_models.py \
       read REPORT OUT
   uv run --project scripts/pareto --locked python describe_models.py \
+      overlay REPORT EVALS POLICY OUT
+  uv run --project scripts/pareto --locked python describe_models.py \
       draft REPORT EVALS POLICY OUT
 
-The AA Free API returns only the composite and capability indexes. Each public
-model page embeds every effort's full record, including the private
-evaluations, in its Next.js payload. `read` opens /models/<aaSlug> with
-Playwright for every subagent menu entry in REPORT. AA redirects that address to
-the release page, which lists all of the release's efforts. It keeps only the
-allowlisted numeric fields of the records whose id matches a menu entry's aaId.
+The AA Free API returns only rounded composites. Each public model page embeds
+every effort's full record, including the private evaluations, in its Next.js
+payload. `read` opens /models/<aaSlug> for every measured configuration in REPORT;
+one page covers all of a release's efforts. It keeps only allowlisted numbers.
 Page content is untrusted: no page text reaches a description.
 
-`draft` writes POLICY with its `models` replaced by each pool's subagent ladder
-from REPORT. A description's role text is carried over from POLICY when the entry
-already has one in the contract format; otherwise the role is drafted from the
-private evaluations. The facts and the next step are always recomputed. Run it
-again on the edited policy: an unchanged output means the facts are current.
+`overlay` writes one table of every lab's frontier, sorted by score, with the gaps
+that suggest groups and the entries it left out. POLICY only marks which entries
+the menu holds today.
+
+`draft` finishes a menu whose picks are already made. In POLICY, list the models in
+menu order and start each description with "<Group> work, main: <role>" or
+"<Group> work, alternate: <role>". `draft` keeps the group and role and rewrites the
+rest: the AA facts, and a next step to the following group's main. Run it again on
+its own output: unchanged bytes mean the facts are current.
 """
 
 import json
 import re
+import shutil
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import JsonValue
 
 from pareto.aa import JSON_OBJECT
-from pareto.analysis import Report, Row
+from pareto.analysis import Report, Row, policy_projection
 from pareto.boundaries import BoundaryModel, Timestamp
-from pareto.evaluations import EVALS as EVALS
-from pareto.evaluations import FIELDS as FIELDS
-from pareto.evaluations import MODELS_KEY as MODELS_KEY
 from pareto.evaluations import (
-    OPERATIONAL,
     EvalRecord,
     extract,
+    missing_fields,
     payload,
     records,
 )
-from pareto.evaluations import PUSH as PUSH
-from pareto.evaluations import Eval as Eval
-from pareto.evaluations import lookup as lookup
 from pareto.evidence import write_private
-from pareto.roles import EDGE as EDGE
-from pareto.roles import LIMIT as LIMIT
-from pareto.roles import SPREAD as SPREAD
-from pareto.roles import STRONG_FLOOR as STRONG_FLOOR
-from pareto.roles import TRAIT_EDGE as TRAIT_EDGE
-from pareto.roles import WEAK_CEILING as WEAK_CEILING
-from pareto.roles import (
-    Signal,
-    drafted_role,
-    signals,
-    strengths,
-)
-from pareto.roles import mean as mean
-from pareto.roles import percentile as percentile
-from pareto.roles import traits as traits
-from pareto.roles import weaknesses as weaknesses
+from pareto.overlay import overlay_markdown
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Playwright
 
 SITE = "https://artificialanalysis.ai/models/"
 INSTALL_HINT = (
-    "Install the browser once: uv run --project scripts/pareto --locked "
+    "Install Chromium, or run: uv run --project scripts/pareto --locked "
     "playwright install --only-shell chromium"
 )
 PAGE_TIMEOUT_MS = 90_000
 
 type OpenPage = Callable[[str], tuple[str, int, list[str]]]
 
-
-POOL_NAMES = {
-    "chatgpt": "ChatGPT",
-    "claude": "Claude",
-    "grok": "Grok",
-    "google-ai-ultra": "Google AI Ultra",
-}
-TOP = "entry; if still blocked, return evidence to the parent."
-DESCRIPTION = re.compile(
-    r"^(?P<role>\S.*\.) \(AA [^()]+\) "
-    r"(?:Next: \S+\.|Highest \S[^;]* entry; if still blocked, "
-    r"return evidence to the parent\.)$"
+HIGHEST = "Highest menu entry; if still blocked, return evidence to the parent."
+ENTRY = re.compile(
+    r"^(?P<group>\w+) work, (?P<kind>main|alternate): (?P<role>\S.*?\.)"
+    r"(?: \(AA [^()]+\) (?:Next: \S+\.|Highest \S[^;]* entry; if still blocked, "
+    r"return evidence to the parent\.))?$"
 )
 
 
@@ -104,24 +85,11 @@ class EvalSnapshot(BoundaryModel):
     missing: list[str]
 
 
-def menu(report: Report, order: list[str]) -> list[tuple[str, list[Row]]]:
-    """Each pool's subagent ladder, pools in POLICY order, then REPORT order."""
-    rows = {row.id: row for row in report.rows}
-    pools = {view.pool: view.subagents.frontier for view in report.views.pools}
-
-    def rank(pool: str) -> int:
-        return order.index(pool) if pool in order else len(order)
-
-    ordered = sorted(pools, key=rank)
-    return [(pool, [rows[id] for id in pools[pool]]) for pool in ordered]
-
-
 def read(report: Report, open_page: OpenPage) -> EvalSnapshot:
     wanted = {
         row.aaId: row.aaSlug
-        for _, ladder in menu(report, [])
-        for row in ladder
-        if row.aaId and row.aaSlug
+        for row in report.rows
+        if row.status == "measured" and row.aaId and row.aaSlug
     }
     pages: list[Page] = []
     found: dict[str, EvalRecord] = {}
@@ -145,17 +113,27 @@ def read(report: Report, open_page: OpenPage) -> EvalSnapshot:
     )
 
 
+def launch(playwright: Playwright) -> Browser:
+    """Playwright's own Chromium, or the system's when that is not installed."""
+    from playwright.sync_api import Error
+
+    try:
+        return playwright.chromium.launch()
+    except Error as error:
+        system = shutil.which("chromium")
+        if system is None:
+            first = error.message.splitlines()[0]
+            raise SystemExit(f"{first}\n{INSTALL_HINT}") from error
+        return playwright.chromium.launch(executable_path=system)
+
+
 @contextmanager
 def browser() -> Generator[OpenPage]:
     """One headless Chromium page; returns final URL, status and script texts."""
-    from playwright.sync_api import Error, sync_playwright
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        try:
-            chromium = playwright.chromium.launch()
-        except Error as error:
-            first = error.message.splitlines()[0]
-            raise SystemExit(f"{first}\n{INSTALL_HINT}") from error
+        chromium = launch(playwright)
         page = chromium.new_page()
 
         def open_page(url: str) -> tuple[str, int, list[str]]:
@@ -181,129 +159,131 @@ def money(value: float) -> str:
 
 
 def facts(row: Row, record: EvalRecord | None) -> str:
-    parts = [f"AA {number(row.score or 0)}", f"{money(row.cost or 0)}/task"]
+    if row.score is None or row.cost is None:
+        return "(AA has not scored it)"
+    parts = [f"AA {number(row.score)}", f"{money(row.cost)}/task"]
     seconds = record.values.get("timePerTask") if record else None
     if seconds is not None:
         parts.append(f"~{max(1, round(seconds / 60))} min/task")
     return "(" + ", ".join(parts) + ")"
 
 
-def carried_role(description: str | None) -> str | None:
-    """Recover a role using the contract in global/tests/test_model_policy.py."""
-    match = DESCRIPTION.match(description or "")
-    return match.group("role") if match else None
+@dataclass(frozen=True)
+class Pick:
+    row: Row
+    group: str
+    kind: str
+    role: str
+
+
+def picks(report: Report, policy: dict[str, JsonValue]) -> list[Pick]:
+    """The menu's choices in order; every problem is reported at once."""
+    rows = {row.id: row for row in report.rows}
+    listed = policy_projection(json.dumps({"models": policy.get("models")}).encode())
+    found: list[Pick] = []
+    problems: list[str] = []
+    for entry in listed.models:
+        match = ENTRY.match(entry.description or "")
+        row = rows.get(entry.id)
+        if match is None:
+            problems.append(
+                f"{entry.id}: start with '<Group> work, main: <role>.' "
+                "or '<Group> work, alternate: <role>.'"
+            )
+        if row is None:
+            problems.append(f"{entry.id}: Pi does not offer it")
+        if match is not None and row is not None:
+            found.append(Pick(row, match["group"], match["kind"], match["role"]))
+    for group in dict.fromkeys(pick.group for pick in found):
+        mains = sum(pick.group == group and pick.kind == "main" for pick in found)
+        if mains != 1:
+            problems.append(f"{group}: needs one main, has {mains}")
+    if problems:
+        raise SystemExit("\n".join(problems))
+    return found
 
 
 def describe(
-    report: Report, snapshot: EvalSnapshot, policy: dict[str, JsonValue]
-) -> tuple[list[dict[str, str]], list[str]]:
-    listed = policy.get("models")
-    previous = {
-        str(entry.get("id")): entry.get("description")
-        for entry in (listed if isinstance(listed, list) else [])
-        if isinstance(entry, dict)
-    }
+    report: Report, snapshot: EvalSnapshot, chosen: list[Pick]
+) -> list[dict[str, str]]:
     by_aa = {record.aaId: record for record in snapshot.models}
-    providers = [str(id).split("/", 1)[0] for id in previous]
-    pool_of = {
-        provider: pool.id
-        for pool in report.config.subscriptionPools
-        for provider in pool.providers
-    }
-    order = list(dict.fromkeys(pool_of.get(p, p) for p in providers))
-    models: list[dict[str, str]] = []
-    notes: list[str] = []
-    ladders = menu(report, order)
-    entries = [
-        (row, by_aa.get(row.aaId or "")) for _, ladder in ladders for row in ladder
-    ]
-    profile = signals(entries)
-    for pool, ladder in ladders:
-        seen_strengths: set[str] = set()
-        for index, row in enumerate(ladder):
-            record = by_aa.get(row.aaId or "")
-            old = previous.get(row.id)
-            carried = carried_role(old if isinstance(old, str) else None)
-            suggestion = drafted_role(profile[row.id], seen_strengths)
-            seen_strengths.update(s.eval.strong for s in strengths(profile[row.id]))
-            role = carried or suggestion
-            if index + 1 < len(ladder):
-                step = f"Next: {ladder[index + 1].id}."
-            else:
-                step = f"Highest {POOL_NAMES.get(pool, pool)} {TOP}"
-            models.append(
-                {"id": row.id, "description": f"{role} {facts(row, record)} {step}"}
-            )
-            notes.append(
-                profile_line(row, record, profile[row.id], carried, suggestion)
-            )
-    for id in previous:
-        if id not in {model["id"] for model in models}:
-            notes.append(f"removed {id}: no longer on its pool's subagent ladder")
-    return models, notes
-
-
-def profile_line(
-    row: Row,
-    record: EvalRecord | None,
-    items: list[Signal],
-    carried: str | None,
-    suggestion: str,
-) -> str:
-    lines = [f"{row.id}  AA {number(row.score or 0)}  {money(row.cost or 0)}/task"]
-    if record is None:
-        lines.append("  no AA evaluation record")
-    for s in items:
-        lines.append(
-            f"  {s.eval.kind:<7} {s.eval.name:<36} {number(round(s.value, 3)):>8}"
-            f"  p{round(s.percentile * 100):>3}  {round(s.delta * 100):+4d}"
-            f"  model {round(s.model_delta * 100):+4d}"
+    groups = list(dict.fromkeys(pick.group for pick in chosen))
+    mains = {pick.group: pick.row.id for pick in chosen if pick.kind == "main"}
+    following = dict(zip(groups, groups[1:], strict=False))
+    models = []
+    for pick in chosen:
+        step = (
+            f"Next: {mains[following[pick.group]]}."
+            if pick.group in following
+            else HIGHEST
         )
-    if record is not None:
-        for key in OPERATIONAL:
-            if key in record.values:
-                lines.append(f"  {key:<44} {number(round(record.values[key], 1)):>8}")
-    lines.append(f"  suggested: {suggestion}")
-    if carried is None:
-        lines.append("  role: NEW (suggested text used; review it)")
-    elif carried != suggestion:
-        lines.append(f"  role: carried over: {carried}")
-    return "\n".join(lines)
+        fact = facts(pick.row, by_aa.get(pick.row.aaId or ""))
+        text = f"{pick.group} work, {pick.kind}: {pick.role} {fact} {step}"
+        models.append({"id": pick.row.id, "description": text})
+    return models
+
+
+def coverage(report: Report, chosen: list[Pick]) -> list[str]:
+    """Subscription pools with no entry in a group."""
+    held = {(pick.group, pick.row.pool) for pick in chosen}
+    return [
+        f"{group}: no {pool.id} entry"
+        for group in dict.fromkeys(pick.group for pick in chosen)
+        for pool in report.config.subscriptionPools
+        if (group, pool.id) not in held
+    ]
 
 
 def load_report(path: str) -> Report:
     return Report.model_validate_json(Path(path).read_bytes())
 
 
+def run_read(report_path: str, out: str, open_page: OpenPage | None) -> None:
+    report = load_report(report_path)
+    if open_page is None:
+        with browser() as page:
+            snapshot = read(report, page)
+    else:
+        snapshot = read(report, open_page)
+    write_private(Path(out), (snapshot.model_dump_json(indent=2) + "\n").encode())
+    print(f"{len(snapshot.models)} records from {len(snapshot.pages)} pages")
+    for page in snapshot.pages:
+        if page.status != 200:
+            print(f"  page {page.requested}: HTTP {page.status}")
+    for id in snapshot.missing:
+        print(f"  missing AA record {id}")
+    for field in missing_fields(snapshot.models):
+        print(f"  RENAMED? no record has {field}; update pareto/evaluations.py")
+
+
 def main(arguments: list[str], open_page: OpenPage | None = None) -> int:
-    if arguments[:1] == ["read"] and len(arguments) == 3:
-        report = load_report(arguments[1])
-        if open_page is None:
-            with browser() as page:
-                snapshot = read(report, page)
-        else:
-            snapshot = read(report, open_page)
-        write_private(
-            Path(arguments[2]), (snapshot.model_dump_json(indent=2) + "\n").encode()
-        )
-        print(f"{len(snapshot.models)} records from {len(snapshot.pages)} pages")
-        for page in snapshot.pages:
-            if page.status != 200:
-                print(f"  page {page.requested}: HTTP {page.status}")
-        for id in snapshot.missing:
-            print(f"  missing AA record {id}")
-        return 0
-    if arguments[:1] == ["draft"] and len(arguments) == 5:
-        _, report_path, evals_path, policy_path, out = arguments
-        report = load_report(report_path)
-        snapshot = EvalSnapshot.model_validate_json(Path(evals_path).read_bytes())
-        policy = JSON_OBJECT.validate_json(Path(policy_path).read_bytes())
-        models, notes = describe(report, snapshot, policy)
-        document = {**policy, "models": models}
-        raw = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-        write_private(Path(out), raw.encode())
-        print("\n".join(notes))
-        return 0
+    match arguments:
+        case ["read", report_path, out]:
+            run_read(report_path, out, open_page)
+            return 0
+        case [
+            "overlay" | "draft" as command,
+            report_path,
+            evals_path,
+            policy_path,
+            out,
+        ]:
+            report = load_report(report_path)
+            snapshot = EvalSnapshot.model_validate_json(Path(evals_path).read_bytes())
+            raw = Path(policy_path).read_bytes()
+            if command == "overlay":
+                menu = [entry.id for entry in policy_projection(raw).models]
+                text = overlay_markdown(report, snapshot.models, menu)
+                write_private(Path(out), text.encode())
+                print(text)
+                return 0
+            policy = JSON_OBJECT.validate_json(raw)
+            chosen = picks(report, policy)
+            document = {**policy, "models": describe(report, snapshot, chosen)}
+            text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+            write_private(Path(out), text.encode())
+            print("\n".join([f"{len(chosen)} entries", *coverage(report, chosen)]))
+            return 0
     print(__doc__, file=sys.stderr)
     return 2
 
