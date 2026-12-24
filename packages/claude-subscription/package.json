@@ -11,7 +11,8 @@
   ],
   "files": [
     "extensions",
-    "README.md"
+    "README.md",
+    "no-binary"
   ],
   "pi": {
     "extensions": [
@@ -44,5 +45,17 @@
     "tsx": "^4.23.15",
     "typebox": "^1.4.9",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "@anthropic-ai/claude-agent-sdk-darwin-arm64": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-darwin-x64": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-linux-arm64": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-linux-x64": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-win32-arm64": "file:../../../no-binary",
+      "@anthropic-ai/claude-agent-sdk-win32-x64": "file:../../../no-binary"
+    }
   }
 }

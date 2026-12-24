@@ -1,3 +1,4 @@
+import { claudeCodeExecutable } from "./executable.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type {
@@ -54,7 +55,8 @@ let loaded: Promise<QueryFunction> | undefined;
 
 /** Load the SDK on first use, so starting Pi does not pay for a provider that may go unused. */
 export function loadQuery(): Promise<QueryFunction> {
-  loaded ??= import("@anthropic-ai/claude-agent-sdk").then(sdk => sdk.query);
+  loaded ??= import("@anthropic-ai/claude-agent-sdk").then(sdk => ({ prompt, options }) =>
+    sdk.query({ prompt, options: { ...options, pathToClaudeCodeExecutable: claudeCodeExecutable() } }));
   return loaded;
 }
 

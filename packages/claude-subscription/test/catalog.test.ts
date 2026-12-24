@@ -177,6 +177,21 @@ test("the installed Agent SDK version is the one the lockfile installed", () => 
   assert.equal(installedSdkVersion(), lock.packages["node_modules/@anthropic-ai/claude-agent-sdk"].version);
 });
 
+test("a CLI upgrade refreshes a recent catalog before its daily expiry", async () => {
+  const { query, spawned } = fakeQuery(reported, reported);
+  let version = "2.1.302";
+  const subscription = new ClaudeSubscription({ version: "test", query, cliVersion: async () => version });
+  const first = refresh();
+  await subscription.provider.refreshModels?.(first);
+  const stored = first.published[0].persist;
+  assert.ok(stored);
+  await subscription.provider.refreshModels?.(refresh({ stored }));
+  assert.equal(spawned.length, 1);
+  version = "2.1.355";
+  await subscription.provider.refreshModels?.(refresh({ stored }));
+  assert.equal(spawned.length, 2);
+});
+
 test("the provider is configured exactly when Claude Code has a login to use, and never invents a key", async () => {
   const subscription = new ClaudeSubscription({ version: "0.0.0-test", query: fakeQuery().query, env: {} });
   const auth = subscription.provider.auth.apiKey;

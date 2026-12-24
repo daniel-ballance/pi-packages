@@ -1,17 +1,20 @@
 # Written by `slop-guard approve`. An owner records approval here; do not edit by hand.
 
 [python]
-digest = "sha256:bde03d058e82f535f5cf40478764fdcd2b1422a3e73e1aa9a586eed68190fe34"
+digest = "sha256:81c556152dcfd6e9da0dc3395f1f89f22d1d2957c025d911a2cdb991463da4fa"
 paths = [
-    ".github/workflows/ci.yml",
-    "scripts/slop-guard.sh",
     "slop-guard.toml",
 ]
 
 [ts]
-digest = "sha256:bde03d058e82f535f5cf40478764fdcd2b1422a3e73e1aa9a586eed68190fe34"
+digest = "sha256:5f5d7353f9efbb301734e82888b8fa68ec5ab706f6fc5c7c56e1c5f5a30040a3"
 paths = [
-    ".github/workflows/ci.yml",
-    "scripts/slop-guard.sh",
+    "package-lock.json",
+    "package.json",
+    "packages/claude-subscription/no-binary/package.json",
+    "packages/claude-subscription/package-lock.json",
+    "packages/claude-subscription/package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
     "slop-guard.toml",
 ]

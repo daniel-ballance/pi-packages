@@ -68,6 +68,7 @@ async function discoverAccountModels(
 
 export interface CatalogRefreshHost {
   baseline: readonly SubscriptionModel[];
+  cliVersion?(signal: AbortSignal): Promise<string | undefined>;
   sdkVersion(): string | undefined;
   setModels(models: readonly SubscriptionModel[]): void;
   setAccount(account: AccountInfo): void;
@@ -76,7 +77,7 @@ export interface CatalogRefreshHost {
 
 /**
  * Restore any persisted catalog and refresh from Claude Code when stale or forced.
- * The SDK version is stored as `etag` because an SDK upgrade can reveal new models.
+ * Either a CLI or SDK upgrade can reveal new models.
  */
 export async function refreshSubscriptionModels(context: RefreshModelsContext, host: CatalogRefreshHost): Promise<void> {
   if (context.stored) {
@@ -85,13 +86,15 @@ export async function refreshSubscriptionModels(context: RefreshModelsContext, h
   }
   if (!context.allowNetwork || context.signal.aborted) return;
   const checkedAt = context.stored?.checkedAt;
-  const sameSdk = context.stored?.etag === host.sdkVersion();
-  if (!context.force && sameSdk && checkedAt !== undefined && Date.now() - checkedAt < CATALOG_MAX_AGE_MS) return;
+  const cli = await host.cliVersion?.(context.signal);
+  const validator = () => cli ? `${host.sdkVersion() ?? ""}/${cli}` : host.sdkVersion();
+  const sameRuntime = context.stored?.etag === validator();
+  if (!context.force && sameRuntime && checkedAt !== undefined && Date.now() - checkedAt < CATALOG_MAX_AGE_MS) return;
   const scoped = context.credential?.type === "api_key" ? context.credential.env : undefined;
   const models = await host.handshake(context.signal, query => discoverAccountModels(query, host.baseline, account => host.setAccount(account)), scoped);
   if (!models.length || context.signal.aborted) return;
   await context.publish({
-    persist: { models, checkedAt: Date.now(), etag: host.sdkVersion() },
+    persist: { models, checkedAt: Date.now(), etag: validator() },
     update: () => { host.setModels(models); },
   });
 }

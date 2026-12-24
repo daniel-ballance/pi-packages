@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { ApiKeyCredential, AuthContext, AuthEvent, AuthPrompt, ProviderAuthInteraction } from "@earendil-works/pi-ai";
 import {
-  claudeCodeExecutable,
   createClaudeCodeLogin,
   type ClaudeLoginProcess,
 } from "../extensions/claude-subscription/src/login.js";
+
+import { claudeCodeExecutable } from "../extensions/claude-subscription/src/executable.js";
 
 const signal = (): AbortSignal => new AbortController().signal;
 
@@ -418,8 +421,10 @@ test("an unknown choice is rejected", async () => {
   await rejected(signedIn.auth.login?.(new Dialog(["forget"]).interaction), /Unknown login choice: forget/);
 });
 
-test("the login runs the Claude Code binary shipped inside the Agent SDK", () => {
-  const path = claudeCodeExecutable();
-  assert.equal(existsSync(path), true);
-  assert.match(path, new RegExp(`claude-agent-sdk-${process.platform}-${process.arch}[^/]*/claude$`));
+test("Claude Code resolves the local executable before any SDK binary", t => {
+  const dir = mkdtempSync(join(tmpdir(), "claude-path-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, process.platform === "win32" ? "claude.exe" : "claude");
+  writeFileSync(path, "", { mode: 0o755 });
+  assert.equal(claudeCodeExecutable(dir), path);
 });
