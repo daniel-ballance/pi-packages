@@ -7,12 +7,9 @@
   "defaultModel": "claude-opus-5-6",
   "defaultThinkingLevel": "high",
   "enabledModels": [
-    "openai-codex/gpt-6.3-astra",
-    "openai-codex/gpt-6.2-sol",
-    "openai-codex/gpt-6-luna",
-    "claude/claude-opus-5-5",
     "claude/claude-opus-5-6",
-    "claude/claude-sonnet-5-6"
+    "openai-codex/gpt-6.3-astra",
+    "google-ai-ultra/gemini-4-neon"
   ],
   "hideThinkingBlock": false,
   "defaultTools": [
@@ -31,6 +28,8 @@
     "{\"source\":\"../../Code/pi-packages\",\"scope\":\"user\"}": "0.1.0"
   },
   "modelThinkingLevels": {
-    "claude/claude-opus-5-6": "high"
+    "claude/claude-opus-5-6": "high",
+    "openai-codex/gpt-6.3-astra": "high",
+    "google-ai-ultra/gemini-4-neon": "high"
   }
 }

@@ -1,14 +1,17 @@
 ---
 name: pareto
-description: Rebuild the subagent menu from current model data. Overlay each lab's cost and score frontier, let the owner pick groups, a main and alternates, then write, test and land the menu.
+description: Rebuild the subagent menu and the owner's session models from current model data. Overlay each lab's cost and score frontier, let the owner pick groups, a main, alternates and session models, then write, test, land and clean up.
 disable-model-invocation: true
 ---
 
-# Pareto: rebuild the subagent menu
+# Pareto: rebuild the subagent menu and session models
 
-The scripts gather evidence and do the arithmetic. You propose groups and prune. The owner decides, so stop at step 4 and show the overlay before writing a menu.
+The scripts gather evidence and do the arithmetic. You propose groups and prune. The owner decides, so stop at step 4 and show the overlay before writing anything.
 
-The menu is `global/subagents.json`: groups from least to most capable, each with one main pick followed by alternates. It covers subagents only. The owner's own session models are in `global/settings.json` and are not part of this.
+There are two results:
+
+- **Subagent menu**, `global/subagents.json`: groups from least to most capable, each with one main pick followed by alternates.
+- **Session models**, `global/settings.json`: the few models the owner runs directly and cycles through in Pi, each with a default thinking level, and which one Pi starts with.
 
 Run everything from the repository root:
 
@@ -63,17 +66,19 @@ Each lab keeps its own frontier, because one combined frontier drops every lab a
 
 Work out a proposal from it:
 
-1. **Group** where scores gap. Say which breaks are clear and which are your judgement. Leave the top cluster to the owner's own session.
+1. **Group** where scores gap. Say which breaks are clear and which are your judgement. Leave the top cluster out of the menu: those efforts are for the owner's own session.
 2. **Prune** within a model family. Drop an effort that barely improves on its neighbour, or that a sibling beats at the same price. Give the reason.
 3. **Pick a main** for each group: the best all-round value, weighing code first.
 4. **Pick alternates** that are better at something specific: tool workflows, documents, speed, not inventing answers, or spare quota.
 5. **Look for an entry from every lab** in every group. When a lab scores below a group but matches it on one skill, you can offer that entry for that skill alone, and tell the owner it is a stretch. When it adds nothing over its own cheaper effort, leave the lab out of that group and say so.
 
+6. **Propose session models**: the models in the Top group and nothing below it, so a lab without a Top entry has none. Choose each thinking level from the overlay, separately from the effort the menu uses: the highest one before cost and time climb much faster than score. Propose one as the startup default.
+
 Judge skills on the Code, Tools, Docs, Science, Recall and Invents columns, not on score alone. If you are one of the models being compared, say so.
 
 ## 4. Show the owner and stop
 
-Show the proposed groups with score, code, cost and time, what you pruned and why, and the closest calls. Ask for changes. Do not write the menu until the owner answers.
+Show the proposed groups with score, code, cost and time, what you pruned and why, and the closest calls. Show the session models, their thinking levels and the startup default beside them. Ask for changes. Do not write either file until the owner answers.
 
 ## 5. Write the menu
 
@@ -104,7 +109,17 @@ Then update the built-in menu, which serves machines without a `subagents.json`.
 
 The tests fail when the built-in menu, its README copy and `global/subagents.json` disagree.
 
-## 6. Test the choices
+## 6. Set the session models
+
+In `global/settings.json`, in the same worktree:
+
+- `enabledModels`: the session models as `provider/model`, without a thinking level.
+- `modelThinkingLevels`: a level for every one of them. Remove levels for retired models.
+- `defaultProvider`, `defaultModel` and `defaultThinkingLevel`: the startup default. It must be one of the session models.
+
+Pi writes to the live copy of this file, so read `git diff global/` in the main checkout first. Ask the owner whether to commit live edits you find there. Never commit `deviceId`.
+
+## 7. Test the choices
 
 Write about 15 short tasks and the pick you expect for each, covering every group and alternate, before asking any model. Then give the `models` array and the tasks to two models from different labs:
 
@@ -114,10 +129,10 @@ pi -p --no-session --no-tools --no-context-files --no-skills --model claude/clau
 
 Reword a description that sends a task to the wrong entry. This is a weak test, since you wrote both sides. Tell the owner that.
 
-## 7. Land it
+## 8. Land it and clean up
 
 1. Run `./scripts/check.sh`, open a pull request, and merge once the owner agrees.
 2. In the main checkout, save `git diff`, run `git fetch` and `git merge --ff-only origin/main`, then confirm the diff is unchanged. Pi writes to `global/settings.json` while it runs.
-3. Reload, then compare `subagent_catalog` with the menu.
+3. Reload, then compare `subagent_catalog` with the menu, and `~/.pi/agent/settings.json` with the session models. Check that `pi --list-models` offers each session model. Other open Pi sessions need their own `/reload`.
 4. Spawn every entry once with a tiny read-only task that has a known answer. An entry can be listed while its login has expired.
-5. Remove the worktree and both copies of the branch.
+5. Remove the worktree, both copies of the branch and your temporary files. Leave `$RUN`. Finish with a clean `git status`, apart from edits the owner chose to keep.
