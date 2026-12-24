@@ -67,7 +67,7 @@ Work out a proposal from it:
 2. **Prune** within a model family. Drop an effort that barely improves on its neighbour, or that a sibling beats at the same price. Give the reason.
 3. **Pick a main** for each group: the best all-round value, weighing code first.
 4. **Pick alternates** that are better at something specific: tool workflows, documents, speed, not inventing answers, or spare quota.
-5. **Cover every lab** in every group. When a lab has nothing at that level, offer its entry with the strongest single skill, limit the description to that skill, and tell the owner it is a stretch.
+5. **Look for an entry from every lab** in every group. When a lab scores below a group but matches it on one skill, you can offer that entry for that skill alone, and tell the owner it is a stretch. When it adds nothing over its own cheaper effort, leave the lab out of that group and say so.
 
 Judge skills on the Code, Tools, Docs, Science, Recall and Invents columns, not on score alone. If you are one of the models being compared, say so.
 
@@ -96,6 +96,14 @@ The description is all the parent agent sees when it picks a model:
 - Say what to avoid, and whether the model guesses or admits it does not know.
 - Keep it under 220 characters, without digits, model ids or words such as "frontier". `global/tests/test_model_policy.py` checks this, the group names and their order.
 
+Then update the built-in menu, which serves machines without a `subagents.json`. It holds the same models, groups and roles, without the AA facts and next steps:
+
+- `MENU` in `packages/subagents/extensions/subagents/src/policy-config.ts`. Each entry names a lab, and the code adds that lab's providers.
+- The copy in `packages/subagents/README.md`, and the entry in that package's `CHANGELOG.md`.
+- Any retired model named in `packages/subagents/test/policy.test.ts`.
+
+The tests fail when the built-in menu, its README copy and `global/subagents.json` disagree.
+
 ## 6. Test the choices
 
 Write about 15 short tasks and the pick you expect for each, covering every group and alternate, before asking any model. Then give the `models` array and the tasks to two models from different labs:
@@ -112,5 +120,4 @@ Reword a description that sends a task to the wrong entry. This is a weak test, 
 2. In the main checkout, save `git diff`, run `git fetch` and `git merge --ff-only origin/main`, then confirm the diff is unchanged. Pi writes to `global/settings.json` while it runs.
 3. Reload, then compare `subagent_catalog` with the menu.
 4. Spawn every entry once with a tiny read-only task that has a known answer. An entry can be listed while its login has expired.
-
-The built-in fallback menu in `packages/subagents/extensions/subagents/src/policy-config.ts` serves machines without a `subagents.json`. Ask the owner whether to update it too.
+5. Remove the worktree and both copies of the branch.

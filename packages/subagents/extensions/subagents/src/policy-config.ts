@@ -24,36 +24,38 @@ export interface LocalModel {
   cost: unknown; thinkingLevels: readonly string[]; api?: string; type?: string;
 }
 
+type Lab = "chatgpt" | "claude" | "google" | "grok";
+
 /**
- * Fallback menu when no subagents.json exists. Unavailable models are ignored
- * silently in every policy so multi-model delegation works without setup.
+ * Fallback menu when no subagents.json exists: the groups and roles of
+ * global/subagents.json, without its measured facts or next steps, because a
+ * user may lack the model a step names. Unavailable models are ignored silently
+ * in every policy so multi-model delegation works without setup.
  */
-const MENU: { id: string; description: string }[] = [
-  { id: "openai/gpt-6-luna:high", description: "Fast and cheap: lookups, triage, routine edits (Luna starts at high)." },
-  { id: "openai/gpt-6.2-sol:medium", description: "Strong general model." },
-  { id: "openai/gpt-6.2-sol:high", description: "Strong general model, more thinking." },
-  { id: "openai/gpt-6.2-sol:xhigh", description: "Difficult code and debugging." },
-  { id: "openai/gpt-6.2-sol:max", description: "Hard tasks before escalating to Astra." },
-  { id: "openai/gpt-6.2-astra:high", description: "Hardest scoped reasoning and complex debugging." },
-  { id: "openai/gpt-6.2-astra:xhigh", description: "Top OpenAI tier; Astra stops at xhigh." },
-  { id: "openai-codex/gpt-6-luna:high", description: "Fast and cheap (Codex sign-in; Luna starts at high)." },
-  { id: "openai-codex/gpt-6.2-sol:medium", description: "Strong general model (Codex sign-in)." },
-  { id: "openai-codex/gpt-6.2-sol:high", description: "Strong general model, more thinking (Codex sign-in)." },
-  { id: "openai-codex/gpt-6.2-sol:xhigh", description: "Difficult code and debugging (Codex sign-in)." },
-  { id: "openai-codex/gpt-6.2-sol:max", description: "Hard tasks before escalating to Astra (Codex sign-in)." },
-  { id: "openai-codex/gpt-6.2-astra:high", description: "Hardest scoped reasoning (Codex sign-in)." },
-  { id: "openai-codex/gpt-6.2-astra:xhigh", description: "Top OpenAI tier; Astra stops at xhigh (Codex sign-in)." },
-  { id: "xai/grok-4.7:high", description: "Code work. Grok stops at high." },
-  { id: "anthropic/claude-fable-5-2:low", description: "Strong Claude judgment and review (Fable 5.2 stops at medium)." },
-  { id: "anthropic/claude-fable-5-2:medium", description: "Top Claude judgment, review, and prose (Fable 5.2 stops at medium)." },
-  { id: "anthropic/claude-opus-5-5:medium", description: "Mid-tier Claude review and prose." },
-  { id: "anthropic/claude-sonnet-5-5:high", description: "Cheaper Claude reviewer." },
-  { id: "google-ai-ultra/gemini-4-neon:low", description: "Fast Gemini 4 Neon model (Google AI Ultra)." },
-  { id: "google-ai-ultra/gemini-4-neon:medium", description: "Strong Gemini 4 model; Neon stops at medium (Google AI Ultra)." },
+const MENU: { lab: Lab; model: string; description: string }[] = [
+  { lab: "chatgpt", model: "gpt-6.1-terra:low", description: "Light work, main: babysitting runs, watching logs, lookups, triage and other tasks with an obvious right answer. Avoid judgement calls, research and long deliverables." },
+  { lab: "google", model: "gemini-helium:low", description: "Light work, alternate: pick it for simple API and tool workflows, or when speed matters most. Avoid code changes." },
+  { lab: "claude", model: "claude-haiku-5-5:medium", description: "Light work, alternate: pick it for simple document checks, or when other capacity runs low. Avoid code changes and tool workflows; weak factual recall, so give it sources." },
+  { lab: "grok", model: "grok-4.7:low", description: "Light work, alternate: pick it to draft documents from material you supply when nobody is waiting. Avoid code changes and maths; very slow." },
+  { lab: "chatgpt", model: "gpt-6.2-sol:low", description: "Everyday work, main: research over supplied sources, code reading and small scoped edits. Avoid long deliverables. Guesses when unsure; ask for file references." },
+  { lab: "google", model: "gemini-helium:medium", description: "Everyday work, alternate: pick it for fact-finding and document research where an invented answer is costly; says when it does not know. Avoid code changes." },
+  { lab: "claude", model: "claude-sonnet-5-6:low", description: "Everyday work, alternate: pick it when a small code change needs more care than the main gives, or to save ChatGPT capacity; strong factual recall." },
+  { lab: "grok", model: "grok-4.7:medium", description: "Everyday work, alternate: pick it to write reports from supplied sources when nobody is waiting. Avoid code changes and maths; very slow." },
+  { lab: "claude", model: "claude-sonnet-5-6:medium", description: "Strong work, main: repository code changes, debugging, tests and code review with a clear scope; strong factual recall." },
+  { lab: "chatgpt", model: "gpt-6.2-sol:medium", description: "Strong work, alternate: pick it for maths, to save Claude capacity, or to review Claude's work. Guesses when unsure; ask for evidence and file references." },
+  { lab: "google", model: "gemini-4-neon:medium", description: "Strong work, alternate: pick it for multi-step API and tool workflows and evidence gathering; rarely guesses. Slower, and weaker at code changes." },
+  { lab: "grok", model: "grok-4.7:high", description: "Strong work, alternate: pick it only for long document deliverables when nobody is waiting; admits when it does not know. Avoid code changes, maths and research from memory; very slow." },
+  { lab: "claude", model: "claude-opus-5-6:low", description: "Top work, main: large features, multi-file code changes, hard debugging, design and long deliverables; strong factual recall." },
+  { lab: "chatgpt", model: "gpt-6.3-astra:medium", description: "Top work, alternate: pick it when turnaround matters, to save Claude capacity, or to review Claude's work. Weaker at long deliverables." },
+  { lab: "google", model: "gemini-4-neon:high", description: "Top work, alternate: pick it for the hardest API and tool workflows, or long research where an invented answer is costly; rarely guesses. Slow." },
 ];
+function menu(claude: string[]): PolicyFile["models"] {
+  const providers: Record<Lab, string[]> = { chatgpt: ["openai", "openai-codex"], claude, google: ["google-ai-ultra"], grok: ["xai"] };
+  return MENU.flatMap(({ lab, model, description }) => providers[lab].map(provider => ({ id: `${provider}/${model}`, description })));
+}
 export const DEFAULT_POLICY: PolicyFile = {
   version: 1,
-  models: MENU,
+  models: menu(["anthropic"]),
   tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "todo", "codemode"],
   extensions: [], skills: [], promptTemplates: [], themes: [],
   alwaysExtensions: [], alwaysTools: [],
@@ -86,18 +88,13 @@ export function resolveLoaded(loaded: LoadedExtensions, name: string): string {
   return file;
 }
 export function builtInPolicy(loaded: LoadedExtensions = new Map()): PolicyFile {
-  const models = [...MENU];
+  let models = DEFAULT_POLICY.models;
   const extensions: string[] = [];
   const providerExtensions: Record<string, string> = {};
   if (loaded.get("todo")?.length === 1) extensions.push(`${LOADED}todo`);
   if (loaded.get("claude-subscription")?.length === 1) {
     const claudeSubscription = `${LOADED}claude-subscription`;
-    models.push(
-      { id: "claude/claude-fable-5-2:low", description: "Strong Claude judgment and review; Fable 5.2 stops at medium (Claude subscription)." },
-      { id: "claude/claude-fable-5-2:medium", description: "Top Claude judgment, review, and prose; Fable 5.2 stops at medium (Claude subscription)." },
-      { id: "claude/claude-opus-5-5:medium", description: "Mid-tier Claude review and prose (Claude subscription)." },
-      { id: "claude/claude-sonnet-5-5:high", description: "Cheaper Claude reviewer (Claude subscription)." },
-    );
+    models = menu(["anthropic", "claude"]);
     extensions.push(claudeSubscription);
     providerExtensions.claude = claudeSubscription;
   }
