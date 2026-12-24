@@ -50,6 +50,7 @@ export class RpcChild {
   private stopping?: Promise<void>;
   private killing?: Promise<void>;
   private failure?: Error;
+  private inputFailure?: Error;
   constructor(options: {
     executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv;
     event: (packet: Packet) => void; stderr: (text: string) => void;
@@ -62,7 +63,7 @@ export class RpcChild {
     const fail = (error: Error) => {
       this.failure = error;
       this.rejectAll(error);
-      void this.stop().catch(() => { /* Remains attached until observed close. */ });
+      this.abandon();
     };
     const decoder = new JsonlDecoder(packet => {
       if (packet.type === "response" && typeof packet.id === "string") {
@@ -82,17 +83,34 @@ export class RpcChild {
     });
     this.child.stderr.setEncoding("utf8");
     this.child.stderr.on("data", options.stderr);
-    this.child.stdin.on("error", error => fail(error));
+    this.child.stdin.on("error", error => this.inputFailed(error));
     this.child.on("error", error => fail(error));
     this.closed = new Promise(resolve => {
       this.child.once("close", (code, signal) => {
         this.ended = true;
-        const error = this.failure ?? (code === 0 ? undefined : new Error(`Child exited: code=${code}, signal=${signal}`));
+        const error = this.failure ?? this.exitError(code, signal);
         this.rejectAll(error ?? new Error("Child exited"));
         options.exit(error);
         resolve();
       });
     });
+  }
+  /**
+   * A failed write usually means the child is already exiting. Stop it, but let
+   * close reject pending requests, because only close knows the exit code.
+   */
+  private inputFailed(error: Error) {
+    this.inputFailure ??= error;
+    this.abandon();
+  }
+  /** Stop without waiting. If that fails, the child stays attached until close is observed. */
+  private abandon() {
+    void this.stop().catch(() => {});
+  }
+  private exitError(code: number | null, signal: NodeJS.Signals | null): Error | undefined {
+    const input = this.inputFailure?.message;
+    if (code !== 0) return new Error(`Child exited: code=${code}, signal=${signal}${input ? `; ${input}` : ""}`);
+    return input ? new Error(`Child closed its input: ${input}`) : undefined;
   }
   private rejectAll(error: Error) {
     for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(error); }
@@ -110,11 +128,7 @@ export class RpcChild {
         reject(new Error(`RPC ${command.type} timed out; acceptance may be unknown. Inspect state before retrying.`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.child.stdin.write(JSON.stringify({ ...command, id }) + "\n", error => {
-        if (error) {
-          clearTimeout(timer); this.pending.delete(id); reject(error);
-        }
-      });
+      this.child.stdin.write(JSON.stringify({ ...command, id }) + "\n", error => { if (error) this.inputFailed(error); });
     });
   }
   /** UI responses have no protocol acknowledgement; this resolves only when transport accepts the write. */
