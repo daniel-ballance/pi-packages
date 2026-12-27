@@ -14,6 +14,8 @@ export class RuntimeTransport implements Transport {
   private child?: ChildProcessWithoutNullStreams;
   private closed = false;
   private closing?: Promise<void>;
+  /** The process ended and its stderr was read to the end. */
+  private drained: Promise<void> = Promise.resolve();
   private buffer = new ReadBuffer({ maxBufferSize: 16 * 1024 * 1024 });
   stderr = '';
 
@@ -31,6 +33,7 @@ export class RuntimeTransport implements Transport {
       shell: false,
     });
     this.child = child;
+    this.drained = new Promise(resolve => child.once('close', () => { resolve(); }));
     child.stderr.on('data', (data: Buffer) => {
       this.stderr = (this.stderr + data.toString('utf8')).slice(-4096);
     });
@@ -84,11 +87,10 @@ export class RuntimeTransport implements Transport {
     // SIGTERM normally exits the signed launcher and REPL promptly. Kill the
     // group again after the grace period even if the launcher exited first.
     kill('SIGTERM');
-    const exited = child.exitCode !== null || child.signalCode !== null
-      ? Promise.resolve() : new Promise<void>(resolve => child.once('close', resolve));
+    const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : this.drained;
     await Promise.race([exited, delay(500, undefined, { ref: false })]);
     kill('SIGKILL');
-    await Promise.race([exited, delay(500, undefined, { ref: false })]);
+    await Promise.race([this.drained, delay(500, undefined, { ref: false })]);
     this.buffer.clear();
     this.child = undefined;
   }

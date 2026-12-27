@@ -6,6 +6,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { detectInstallation, type Installation } from '../extensions/computer-use/src/installation.js';
 import { ComputerSession } from '../extensions/computer-use/src/session.js';
+import { RuntimeTransport } from '../extensions/computer-use/src/transport.js';
 
 async function fixture(): Promise<{
   session: ComputerSession; log: string; close: () => Promise<void>;
@@ -87,7 +88,19 @@ test('cancelling an SSH-backed call closes the connection and discards consent w
   } finally { controller.abort(); await f.close(); }
 });
 
-test('SSH failure is reported with stderr and is never retried or replaced by a local launch', async () => {
+// The first write can come before ssh exits, after it exits but before Node reports that, or after both.
+const ORDERS = {
+  'before ssh exits': () => {},
+  'after ssh exits': () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); },
+  'after the exit is reported': () => delay(150),
+};
+for (const [order, pause] of Object.entries(ORDERS)) test(`SSH failure is reported with stderr when the first write comes ${order}`, async t => {
+  const start = RuntimeTransport.prototype.start;
+  t.mock.method(RuntimeTransport.prototype, 'start', async function (this: RuntimeTransport) { await start.call(this); await pause(); });
+  await sshFailure();
+});
+
+async function sshFailure() {
   const root = await mkdtemp(join(tmpdir(), 'pi-computer-ssh-failure-'));
   const ssh = join(root, 'ssh');
   const log = join(root, 'attempts');
@@ -102,6 +115,6 @@ test('SSH failure is reported with stderr and is never retried or replaced by a 
   try {
     await assert.rejects(session.execute({ code: 'state' }), /Permission denied \(publickey\)/);
     assert.equal(session.connected, false);
-    assert.equal(await readFile(log, 'utf8'), 'x');
+    assert.equal(await readFile(log, 'utf8'), 'x', 'SSH must not be retried or replaced by a local launch');
   } finally { await session.close(); await rm(root, { recursive: true, force: true }); }
-});
+}
