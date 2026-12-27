@@ -4,13 +4,22 @@ import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcRespo
 /** A negative RPC acknowledgement proves the command was not accepted. */
 export class RpcRejectedError extends Error {}
 
-export type Packet = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse | { type: "extension_error"; error?: string };
+/**
+ * The child is another process and may run another Pi version, so only a packet's type is known.
+ * Every other field stays `unknown`: the compiler then rejects code that reads one without checking it.
+ */
+type Unchecked<T> = T extends { type: infer Type } ? { type: Type } & { [Field in Exclude<keyof T, "type">]?: unknown } : never;
+export type Packet = Unchecked<JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse | { type: "extension_error"; error?: string }>;
+
+function isPacket(value: unknown): value is Packet {
+  return typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
+}
 
 /** Strict LF framing in linear time. Unicode line separators are valid JSON string content. */
 export class JsonlDecoder {
   private chunks: string[] = [];
   private pendingBytes = 0;
-  constructor(private receive: (packet: Packet) => void, private maxBytes = 8 * 1024 * 1024) {}
+  constructor(private receive: (value: unknown) => void, private maxBytes = 8 * 1024 * 1024) {}
   push(chunk: string) {
     let start = 0;
     let newline: number;
@@ -51,6 +60,7 @@ export class RpcChild {
   private killing?: Promise<void>;
   private failure?: Error;
   private inputFailure?: Error;
+  private exitReason?: Error;
   constructor(options: {
     executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv;
     event: (packet: Packet) => void; stderr: (text: string) => void;
@@ -66,13 +76,14 @@ export class RpcChild {
       this.abandon();
     };
     const decoder = new JsonlDecoder(packet => {
+      if (!isPacket(packet)) return;
       if (packet.type === "response" && typeof packet.id === "string") {
         const waiter = this.pending.get(packet.id);
         if (waiter) {
           clearTimeout(waiter.timer);
           this.pending.delete(packet.id);
           if (packet.success) waiter.resolve("data" in packet ? packet.data : undefined);
-          else waiter.reject(new RpcRejectedError(packet.error || "RPC command failed"));
+          else waiter.reject(new RpcRejectedError("error" in packet && typeof packet.error === "string" && packet.error || "RPC command failed"));
         }
       }
       options.event(packet);
@@ -88,7 +99,7 @@ export class RpcChild {
     this.closed = new Promise(resolve => {
       this.child.once("close", (code, signal) => {
         this.ended = true;
-        const error = this.failure ?? this.exitError(code, signal);
+        const error = this.exitReason = this.failure ?? this.exitError(code, signal);
         this.rejectAll(error ?? new Error("Child exited"));
         options.exit(error);
         resolve();
@@ -119,8 +130,10 @@ export class RpcChild {
   async state(timeoutMs?: number) {
     return await this.request({ type: "get_state" }, timeoutMs) as RpcSessionState;
   }
+  /** After a failed write the child is ending: nothing more is sent, but callers still wait for close to learn why. */
   request(command: RpcCommand, timeoutMs = 30000): Promise<unknown> {
-    if (this.ended || this.stopping || this.killing) return Promise.reject(new Error("Child is stopped or stopping"));
+    const dying = this.inputFailure && !this.ended;
+    if (!dying && (this.ended || this.stopping || this.killing)) return Promise.reject(new Error("Child is stopped or stopping"));
     const id = `request-${++this.sequence}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -128,15 +141,25 @@ export class RpcChild {
         reject(new Error(`RPC ${command.type} timed out; acceptance may be unknown. Inspect state before retrying.`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.child.stdin.write(JSON.stringify({ ...command, id }) + "\n", error => { if (error) this.inputFailed(error); });
+      if (!dying) this.child.stdin.write(JSON.stringify({ ...command, id }) + "\n", error => { if (error) this.inputFailed(error); });
     });
   }
   /** UI responses have no protocol acknowledgement; this resolves only when transport accepts the write. */
   respond(packet: Record<string, unknown>): Promise<void> {
+    if (this.inputFailure && !this.ended) return this.inputLost();
     if (this.ended || this.stopping || this.killing) return Promise.reject(new Error("Child is stopped or stopping"));
     return new Promise((resolve, reject) => {
-      this.child.stdin.write(JSON.stringify(packet) + "\n", error => error ? reject(error) : resolve());
+      this.child.stdin.write(JSON.stringify(packet) + "\n", error => {
+        if (!error) { resolve(); return; }
+        this.inputFailed(error);
+        this.inputLost().catch(reject);
+      });
     });
+  }
+  /** Reject with the reason the child ended. stop() bounds the wait for it. */
+  private async inputLost(): Promise<never> {
+    await this.stop().catch(() => {});
+    throw this.exitReason ?? this.inputFailure ?? new Error("Child exited");
   }
   private signal(signal: NodeJS.Signals, strict = false): Error | undefined {
     if (this.ended) return;
