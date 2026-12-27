@@ -61,7 +61,7 @@ export interface VerifiedTools {
   active?: string[];
 }
 
-function stringList(value: unknown): value is string[] {
+export function stringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(name => typeof name === "string");
 }
 

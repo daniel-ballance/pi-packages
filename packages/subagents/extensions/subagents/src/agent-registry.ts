@@ -189,9 +189,9 @@ export class AgentRegistry {
   }
 
   protected child(id: string) {
-    this.get(id);
+    const { error } = this.get(id);
     const child = this.children.get(id);
-    if (!child) throw new Error(`${id} has no running process. Use subagent_resume.`);
+    if (!child) throw new Error(`${id} has no running process${error ? ` (${error})` : ""}. Use subagent_resume.`);
     return child;
   }
 

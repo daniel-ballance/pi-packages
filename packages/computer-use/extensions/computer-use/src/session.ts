@@ -95,6 +95,7 @@ export class ComputerSession {
       startup.throwIfAborted();
       return client;
     } catch (error) {
+      await transport.close();
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`${detail}${transport.stderr ? `\nRuntime: ${transport.stderr}` : ''}`);
     }
